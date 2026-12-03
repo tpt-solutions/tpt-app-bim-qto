@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "tpt-app-bim-qto-rules"
-description = "Measurement rule configuration logic for tpt-app-bim-qto. Skeleton; the engine lives in tpt-c-quantities."
+description = "Measurement rule sets for tpt-app-bim-qto: JSON schema (ADR 0008), validation, and mapping to tpt-c-quantities. The engine lives in tpt-c-quantities."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,3 +10,6 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+nanojson.workspace = true
+tpt-c-model.workspace = true
+tpt-c-quantities.workspace = true

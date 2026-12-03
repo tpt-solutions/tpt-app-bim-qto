@@ -29,6 +29,17 @@ jobs:
       - run: ./scripts/check-boundary.sh
       - run: ./scripts/check-serde-boundary.sh
 
+  # Dependency vulnerability scan (todo.md cross-cutting Security). Fails on any RustSec advisory
+  # in Cargo.lock. cargo-deny checks licences and bans; this job checks advisories.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
   # npm licence gate (spec §0). Skips until the web app exists.
   npm-licenses:
     runs-on: ubuntu-latest

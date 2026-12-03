@@ -11,6 +11,13 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+deadpool-postgres.workspace = true
+tokio-postgres.workspace = true
+rusqlite.workspace = true
+tpt-c-sync.workspace = true
+tpt-app-bim-qto-api.workspace = true
+tpt-app-bim-qto-audit.workspace = true
+tpt-app-bim-qto-rules.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hmac.workspace = true

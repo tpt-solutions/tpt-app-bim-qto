@@ -13,7 +13,8 @@ use std::{
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper::{Method, Request, StatusCode};
+use hyper::body::Incoming;
+use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
@@ -45,6 +46,8 @@ pub enum StoreError {
     NotFound,
     /// Any other non-2xx response, with the status code.
     Status(StatusCode),
+    /// The object is larger than the caller's limit (the limit in bytes is given).
+    TooLarge(usize),
     /// Connection or I/O failure.
     Io(std::io::Error),
     /// HTTP protocol failure.
@@ -61,6 +64,7 @@ impl fmt::Display for StoreError {
             StoreError::BadEndpoint(e) => write!(f, "bad object store endpoint: {e}"),
             StoreError::NotFound => write!(f, "object not found"),
             StoreError::Status(s) => write!(f, "object store returned {s}"),
+            StoreError::TooLarge(max) => write!(f, "object exceeds {max} bytes"),
             StoreError::Io(e) => write!(f, "object store I/O error: {e}"),
             StoreError::Http(e) => write!(f, "object store HTTP error: {e}"),
             StoreError::Request(e) => write!(f, "object store request error: {e}"),
@@ -119,9 +123,26 @@ impl ObjectStore {
         self.send(Method::PUT, bucket, key, body).await.map(|_| ())
     }
 
-    /// Fetch the object at `bucket/key`.
-    pub async fn get(&self, bucket: &str, key: &str) -> Result<Bytes, StoreError> {
-        self.send(Method::GET, bucket, key, Bytes::new()).await
+    /// Fetch the object at `bucket/key`. Fails with [`StoreError::TooLarge`] if the object
+    /// is larger than `max_bytes`. The size is checked against `Content-Length` before any
+    /// body is read, and again while streaming, so a server that omits the header cannot
+    /// force an unbounded allocation.
+    pub async fn get(
+        &self,
+        bucket: &str,
+        key: &str,
+        max_bytes: usize,
+    ) -> Result<Bytes, StoreError> {
+        let response = self.send(Method::GET, bucket, key, Bytes::new()).await?;
+        let declared = response
+            .headers()
+            .get(hyper::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        if declared.is_some_and(|len| len > max_bytes as u64) {
+            return Err(StoreError::TooLarge(max_bytes));
+        }
+        read_capped(response.into_body(), max_bytes).await
     }
 
     /// Delete the object at `bucket/key`. Returns `NotFound` if it does not exist.
@@ -161,13 +182,15 @@ impl ObjectStore {
         Ok(format!("http://{}{path}?{query}", self.authority))
     }
 
+    /// Sends a signed request. On success returns the response with its body unread, so
+    /// the caller decides how much to read. Non-2xx responses are mapped to errors here.
     async fn send(
         &self,
         method: Method,
         bucket: &str,
         key: &str,
         body: Bytes,
-    ) -> Result<Bytes, StoreError> {
+    ) -> Result<Response<Incoming>, StoreError> {
         let path = format!(
             "/{}/{}",
             sigv4::uri_encode(bucket, true),
@@ -210,16 +233,30 @@ impl ObjectStore {
 
         let response = sender.send_request(request).await?;
         let status = response.status();
-        let bytes = response.into_body().collect().await?.to_bytes();
 
         if status == StatusCode::NOT_FOUND {
             Err(StoreError::NotFound)
         } else if status.is_success() {
-            Ok(bytes)
+            Ok(response)
         } else {
             Err(StoreError::Status(status))
         }
     }
+}
+
+/// Reads a body, failing as soon as it exceeds `max_bytes`.
+async fn read_capped(mut body: Incoming, max_bytes: usize) -> Result<Bytes, StoreError> {
+    let mut out: Vec<u8> = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame?;
+        if let Ok(data) = frame.into_data() {
+            if out.len().saturating_add(data.len()) > max_bytes {
+                return Err(StoreError::TooLarge(max_bytes));
+            }
+            out.extend_from_slice(&data);
+        }
+    }
+    Ok(Bytes::from(out))
 }
 
 fn now_unix_secs() -> u64 {

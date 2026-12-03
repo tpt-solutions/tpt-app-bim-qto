@@ -147,7 +147,10 @@ async fn put_get_delete_round_trip() {
         .await
         .unwrap();
     assert_eq!(
-        store.get("models", "project-1/model a.ifc").await.unwrap(),
+        store
+            .get("models", "project-1/model a.ifc", 1024)
+            .await
+            .unwrap(),
         body
     );
 
@@ -156,7 +159,7 @@ async fn put_get_delete_round_trip() {
         .await
         .unwrap();
     assert!(matches!(
-        store.get("models", "project-1/model a.ifc").await,
+        store.get("models", "project-1/model a.ifc", 1024).await,
         Err(StoreError::NotFound)
     ));
 }
@@ -182,7 +185,7 @@ async fn overwrite_replaces_content() {
         .await
         .unwrap();
     assert_eq!(
-        store.get("b", "k").await.unwrap(),
+        store.get("b", "k", 1024).await.unwrap(),
         Bytes::from_static(b"two")
     );
 }
@@ -191,7 +194,64 @@ async fn overwrite_replaces_content() {
 async fn unreachable_endpoint_is_io_error() {
     // Port 1 on loopback is not listening.
     let store = client("127.0.0.1:1".parse().unwrap());
-    assert!(matches!(store.get("b", "k").await, Err(StoreError::Io(_))));
+    assert!(matches!(
+        store.get("b", "k", 1024).await,
+        Err(StoreError::Io(_))
+    ));
+}
+
+#[tokio::test]
+async fn object_over_the_limit_is_rejected() {
+    let store = client(start_fake_store().await);
+    store
+        .put("b", "big", Bytes::from(vec![7u8; 2048]))
+        .await
+        .unwrap();
+    // Content-Length (2048) is above the 1024-byte limit, so nothing is read.
+    assert!(matches!(
+        store.get("b", "big", 1024).await,
+        Err(StoreError::TooLarge(1024))
+    ));
+    // The same object is returned when the limit allows it.
+    assert_eq!(store.get("b", "big", 2048).await.unwrap().len(), 2048);
+}
+
+/// Serves two connections, each answering with 8 KiB of chunked data and no Content-Length.
+/// This exercises the streaming check, which the Content-Length check cannot catch.
+async fn start_chunked_store() -> SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let mut resp =
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    .to_vec();
+            for _ in 0..8 {
+                resp.extend_from_slice(b"400\r\n");
+                resp.extend(std::iter::repeat_n(b'x', 1024));
+                resp.extend_from_slice(b"\r\n");
+            }
+            resp.extend_from_slice(b"0\r\n\r\n");
+            sock.write_all(&resp).await.unwrap();
+            let _ = sock.shutdown().await;
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn chunked_object_is_capped_while_streaming() {
+    let store = client(start_chunked_store().await);
+    // The body is 8 KiB with no Content-Length, so only the streaming count can stop it.
+    assert!(matches!(
+        store.get("b", "k", 2048).await,
+        Err(StoreError::TooLarge(2048))
+    ));
+    assert_eq!(store.get("b", "k", 16384).await.unwrap().len(), 8192);
 }
 
 #[tokio::test]

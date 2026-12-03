@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "tpt-app-bim-qto-wasm"
-description = "WASM bindings for the tpt-app-bim-qto frontend (wasm32-unknown-unknown). Skeleton."
+description = "WASM bindings for the tpt-app-bim-qto frontend (wasm32-unknown-unknown): rule-set validation and tpt-c-quantities target mapping. Spec §9."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,3 +13,5 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+tpt-app-bim-qto-rules.workspace = true
+wasm-bindgen.workspace = true

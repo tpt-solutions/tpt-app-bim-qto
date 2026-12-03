@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Non-secret configuration for tpt-app-bim-qto-server (spec §12). Secrets live in secret.example.yaml.
+#
+# The server reads these with std::env::var, so an empty value counts as set. Do not set
+# TPT_JWT_ISSUER, TPT_JWT_AUDIENCE or TPT_S3_ENDPOINT to "": remove the line instead.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tpt-app-bim-qto-config
+  labels:
+    app.kubernetes.io/name: tpt-app-bim-qto-server
+data:
+  TPT_BIND_ADDR: "0.0.0.0:8080"
+  TPT_SHUTDOWN_GRACE_SECS: "25"
+  # Required `iss` claim. Uncomment and set when the identity provider is fixed (todo.md: ADR 0003 open).
+  # TPT_JWT_ISSUER: "<issuer>"
+  # Required `aud` claim. Uncomment and set alongside TPT_JWT_ISSUER.
+  # TPT_JWT_AUDIENCE: "<audience>"
+  # Object store for neutral models. The server accepts only plain http://host[:port] here (main.rs).
+  # TPT_S3_ENDPOINT: "http://<host>:<port>"
+  TPT_S3_REGION: "eu-west-1"

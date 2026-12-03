@@ -13,6 +13,9 @@ Rust direct dependencies (workspace, as of 2026-12-03):
 | `bytes` | 1.12.2 | MIT | api, server | crates.io | |
 | `tokio` | 1.54.1 | MIT | server | crates.io | Features: `rt-multi-thread`, `net`, `macros`, `signal`, `time`, `sync`. |
 | `nanojson` | 0.6.0 | MIT | api, server | crates.io | Features: `std` only. `derive` is off (no proc-macros, spec §4). |
+| `tokio-postgres` | 0.7.19 | MIT OR Apache-2.0 | persist | crates.io | `default-features = false`, no TLS (private network, as for S3). Pinned latest for the RUSTSEC-2026-0178 fix. |
+| `deadpool-postgres` | 0.14.2 | MIT OR Apache-2.0 | persist | crates.io | Feature: `rt_tokio_1` only. Pool for `PgRepo`. |
+| `tpt-c-quantities` | 0.1.0 | MIT OR Apache-2.0 | rules | git (tpt-construction @ `ec0a478`) | Waste-factor overrides the rule sets map onto. Same pin as `tpt-c-model`. |
 | `hmac` | 0.12.1 | MIT OR Apache-2.0 | auth, persist | crates.io | HMAC-SHA256 for HS256 (ADR 0003) and SigV4 (ADR 0004). MIT option used. |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | auth, persist | crates.io | SHA-256. MIT option used. |
 
