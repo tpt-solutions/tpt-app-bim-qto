@@ -15,7 +15,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "solid-js": "1.9.19"
+    "solid-js": "1.9.19",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "vite": "7.3.8"

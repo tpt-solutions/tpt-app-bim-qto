@@ -8,6 +8,9 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["bim", "quantities", "takeoff", "measurement", "json"]
+categories = ["science", "parser-implementations"]
 
 [dependencies]
 nanojson.workspace = true

@@ -8,10 +8,12 @@
  *   #/projects/:pid/rules
  *   #/projects/:pid/rules/new
  *   #/projects/:pid/rules/:rid
+ *   #/projects/:pid/takeoffs
+ *   #/projects/:pid/models/:mid
  */
 
 /**
- * @typedef {{ name: "login" | "projects" | "project" | "ruleSets" | "ruleNew" | "ruleEdit" | "notFound",
+ * @typedef {{ name: "login" | "projects" | "project" | "ruleSets" | "ruleNew" | "ruleEdit" | "takeoffs" | "model" | "notFound",
  *             params: Record<string, string> }} Route
  */
 
@@ -42,6 +44,8 @@ export function matchRoute(path) {
   if (a !== "projects") return { name: "notFound", params: {} };
   if (parts.length === 1) return { name: "projects", params: {} };
   if (parts.length === 2) return { name: "project", params: { pid: b } };
+  if (c === "takeoffs" && parts.length === 3) return { name: "takeoffs", params: { pid: b } };
+  if (c === "models" && parts.length === 4) return { name: "model", params: { pid: b, mid: d } };
   if (c !== "rules") return { name: "notFound", params: {} };
   if (parts.length === 3) return { name: "ruleSets", params: { pid: b } };
   if (parts.length === 4 && d === "new") return { name: "ruleNew", params: { pid: b } };
@@ -74,7 +78,7 @@ export function guard(route, signedIn) {
 
 /**
  * Build a path for a named route.
- * @param {"login" | "projects" | "project" | "ruleSets" | "ruleNew" | "ruleEdit"} name
+ * @param {"login" | "projects" | "project" | "ruleSets" | "ruleNew" | "ruleEdit" | "takeoffs" | "model"} name
  * @param {Record<string, string>} [params]
  */
 export function pathFor(name, params = {}) {
@@ -90,6 +94,10 @@ export function pathFor(name, params = {}) {
       return `/projects/${pid}/rules`;
     case "ruleNew":
       return `/projects/${pid}/rules/new`;
+    case "takeoffs":
+      return `/projects/${pid}/takeoffs`;
+    case "model":
+      return `/projects/${pid}/models/${encodeURIComponent(params.mid ?? "")}`;
     case "ruleEdit":
       return `/projects/${pid}/rules/${encodeURIComponent(params.rid ?? "")}`;
     default:

@@ -90,6 +90,7 @@ Needs a person (not done here):
 - Agree the spec §4 amendment (ADR 0012): `serde` only through `tpt-c-model`, and `serde_json` only in `tpt-app-bim-qto-api::ingest`. I made the change in spec.txt on your recommendation.
 - Confirm the neutral-model export format with the `tpt-app-bim` author.
 - If TypeScript is wanted in the frontend, get a policy exception from the spec author.
+  - Decided: no TypeScript. The frontend stays plain JavaScript with JSDoc (ADR 0005), so no exception is requested.
 - ADR 0003 (JWT) and the issuer choice (HS256 or Supabase Auth) are open.
 
 Added in the second pass: `QuantityResponse` and `Provenance` payloads (tested), CODEOWNERS, the Dockerfile (not built), the CI image job, the `tpt-pdf` fork decision, and the `main` to `master` rename.
@@ -415,15 +416,22 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
   - The gateway test uses fixtures of 3 and 5 elements, so the larger one adds elements. It is not yet a real IFC revision pair.
 
 ### Frontend: results and audit (spec §9)
-- [ ] Quantity results table
-- [ ] Click any quantity → side panel showing measurement and rule
-- [ ] Takeoff job submission form
-- [ ] Takeoff progress tracking (poll or SSE, chosen in an ADR)
-- [ ] Version comparison view: side-by-side and diff modes
+- [x] Quantity results table
+  - `apps/tpt-app-bim-qto-web/src/views/Results.js`, mounted at `#/projects/:pid/takeoffs`. Sorted by element, with a takeoff picker.
+- [x] Click any quantity → side panel showing measurement and rule
+  - Same view. Shows value, measurement, the rule set (fetched on select) and the audit trail.
+- [x] Takeoff job submission form
+  - `views/Submit.js`: model and rule set choice, posts to `POST .../takeoffs`.
+- [x] Takeoff progress tracking (poll or SSE, chosen in an ADR)
+  - Polling, per ADR 0015. `Submit.js` polls every 2 s while pending or running.
+- [x] Version comparison view: side-by-side and diff modes
+  - `views/Compare.js`. Side-by-side reads both takeoffs. Diff uses the server's compare route.
 
 ### 3D viewer (spec §9)
-- [ ] WebGL or WebGPU renderer consuming glTF from `tpt-c-gltf` via the `tpt-app-bim` API
-- [ ] Element selection in the viewer links to quantity rows
+- [x] WebGL or WebGPU renderer consuming glTF from `tpt-c-gltf` via the `tpt-app-bim` API
+  - WebGL with three.js 0.187.0 (MIT), ADR 0018. `views/Viewer.js` at `#/projects/:pid/models/:mid`. Verified in headless Chrome against a mocked glTF and endpoints: the model renders and a click selects the element and shows its quantity.
+- [x] Element selection in the viewer links to quantity rows
+  - A click maps through the glTF node index and `/elements` to the element, then to its rows in the latest completed takeoff. The selection highlight is not visually confirmed.
 - [ ] Viewer performance test on a large fixture model
 
 ### Edge: SQLite + CRDT sync (spec §8, §16 scope decision)
@@ -551,8 +559,8 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [x] Rule encoding: JSON schema adopted (ADR 0008)
 - [x] 2D → 3D override: adopted with audit trail (ADR 0007)
 - [x] Multi-tenancy: Postgres RLS adopted (ADR 0006)
-- [ ] PDF engine: tpt-pdf adopted or rejected (review section; ADR 0009)
-  - ADR 0009 is Proposed. Still open.
+- [x] PDF engine: tpt-pdf adopted or rejected (review section; ADR 0009)
+  - Adopted, option (a): ADR 0009 is Accepted. The pin waits for the local tpt-pdf fixes to be pushed.
 - [ ] PDF fallback: `pdfium-render` spike completed (Phase 4)
 - [x] nanojson derive: confirmed working (Phase 0 / Phase 1)
 - [x] MSRV 1.89: kept. Raised from 1.82 to match the latest `tokio-postgres` and `deadpool-postgres`, which clear the RUSTSEC advisories.

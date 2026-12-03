@@ -4,6 +4,7 @@ import { createSignal, onMount } from "solid-js";
 import h from "solid-js/h";
 import { messageFor } from "../messages.js";
 import { pathFor } from "../router.js";
+import { listModels } from "../takeoff-api.js";
 
 /**
  * @param {{
@@ -14,12 +15,18 @@ import { pathFor } from "../router.js";
 export function ProjectHome(props) {
   const [name, setName] = createSignal(/** @type {string | null} */ (null));
   const [error, setError] = createSignal(/** @type {string | null} */ (null));
+  const [models, setModels] = createSignal(/** @type {any[]} */ ([]));
 
   onMount(async () => {
     try {
       const found = (await props.api.listProjects()).find((p) => p.id === props.pid);
       if (found) setName(found.name);
       else setError("Project not found. It may have been removed.");
+    } catch (err) {
+      setError(messageFor(err));
+    }
+    try {
+      setModels(await listModels({ project: props.pid }));
     } catch (err) {
       setError(messageFor(err));
     }
@@ -34,6 +41,18 @@ export function ProjectHome(props) {
       "nav",
       { "aria-label": "Project sections" },
       h("a", { href: `#${pathFor("ruleSets", { pid: props.pid })}` }, "Measurement rule sets"),
+      h("a", { href: `#${pathFor("takeoffs", { pid: props.pid })}` }, "Takeoffs and results"),
     ),
+    h("h3", null, "Models"),
+    () =>
+      models().length === 0
+        ? h("p", { class: "muted" }, "No models yet.")
+        : h(
+            "ul",
+            { class: "rules" },
+            models().map((m) =>
+              h("li", null, h("a", { href: `#${pathFor("model", { pid: props.pid, mid: m.id })}` }, `v${m.version} · ${m.name}`)),
+            ),
+          ),
   );
 }

@@ -9,6 +9,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import h from "solid-js/h";
 import { createApi } from "./api.js";
+import { useToken } from "./takeoff-api.js";
 import { createAuth } from "./auth.js";
 import { App } from "./app.js";
 import { loadValidator } from "./validator.js";
@@ -19,6 +20,9 @@ const api = createApi({
   getToken: auth.getToken,
   onUnauthorized: () => auth.signOut(),
 });
+
+// The takeoff client reads the same token and signs out on a 401, as the other API calls do.
+useToken(auth.getToken, auth.signOut);
 
 const [validator, setValidator] = createSignal(null);
 

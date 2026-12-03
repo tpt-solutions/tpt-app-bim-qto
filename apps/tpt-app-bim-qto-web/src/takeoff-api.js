@@ -23,6 +23,11 @@ export function useToken(getToken, onUnauthorized = () => {}) {
   unauthorizedHandler = onUnauthorized;
 }
 
+/** The current bearer token, for clients that call another origin (the tpt-app-bim viewer). */
+export function currentToken() {
+  return tokenSource();
+}
+
 export class ApiFailure extends Error {
   /**
    * @param {number} status

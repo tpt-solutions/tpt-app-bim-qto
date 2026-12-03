@@ -8,5 +8,8 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["audit", "quantities", "provenance", "takeoff", "bim"]
+categories = ["data-structures", "rust-patterns"]
 
 [dependencies]

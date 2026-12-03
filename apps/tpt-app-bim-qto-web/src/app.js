@@ -9,6 +9,8 @@ import { Projects } from "./screens/projects.js";
 import { ProjectHome } from "./screens/project.js";
 import { RuleSetList } from "./screens/rule-sets.js";
 import { RuleBuilder } from "./screens/rule-builder.js";
+import { TakeoffsScreen } from "./screens/takeoffs.js";
+import ModelViewerView from "./views/Viewer.js";
 import { guard, matchRoute, pathFor, pathFromHash } from "./router.js";
 
 /**
@@ -69,6 +71,10 @@ export function App(props) {
           rid: r.params.rid,
           validator: props.validator,
         });
+      case "takeoffs":
+        return h(TakeoffsScreen, { pid: r.params.pid });
+      case "model":
+        return h(ModelViewerView, { pid: r.params.pid, mid: r.params.mid });
       default:
         return h(
           "section",

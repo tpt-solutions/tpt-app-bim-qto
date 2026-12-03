@@ -8,6 +8,9 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["wasm", "wasm-bindgen", "bim", "quantities", "validation"]
+categories = ["wasm", "api-bindings"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

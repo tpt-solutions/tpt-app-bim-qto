@@ -21,7 +21,10 @@ describe("matchRoute", () => {
     ["/projects/p1/rules/r9", "ruleEdit", { pid: "p1", rid: "r9" }],
     ["/", "projects", {}],
     ["/nowhere", "notFound", {}],
-    ["/projects/p1/takeoffs", "notFound", {}],
+    ["/projects/p1/takeoffs", "takeoffs", { pid: "p1" }],
+    ["/projects/p1/takeoffs/t1", "notFound", {}],
+    ["/projects/p1/models/m1", "model", { pid: "p1", mid: "m1" }],
+    ["/projects/p1/models", "notFound", {}],
     ["/projects/p1/rules/r9/extra", "notFound", {}],
   ]) {
     it(`${path} -> ${name}`, () => {
