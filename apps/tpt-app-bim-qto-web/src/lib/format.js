@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-/** Display helpers for quantities and timestamps. Units are shown beside values; no currency. */
+/** Display helpers for quantities and timestamps. Units are shown beside values; no symbol prefix. */
 
 /**
  * @param {unknown} value
