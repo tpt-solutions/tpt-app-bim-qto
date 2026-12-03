@@ -24,14 +24,18 @@ publish = false
 [workspace.dependencies]
 # HTTP is hyper directly, not axum: axum 0.8 pulls sync_wrapper (Apache-2.0-only).
 # See docs/adr/0004-http-stack-hyper-not-axum.md. Deviates from spec §4.
-hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper = { version = "1", default-features = false, features = ["http1", "client", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "http1", "server-graceful"] }
 http = "1"
 http-body-util = "0.1"
 bytes = "1"
+# Request signing (SigV4) and HS256 verification. MIT OR Apache-2.0 each. ADR 0003, ADR 0004.
+hmac = "0.12"
+sha2 = "0.10"
 # Spec §4: only the features the server needs; no default features.
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "macros", "signal", "time", "sync"] }
 # Payloads. Derive macros are off (spec §4: no proc-macros); impls are hand-written.
 nanojson = { version = "0.6", default-features = false, features = ["std"] }
 
 tpt-app-bim-qto-api = { path = "crates/tpt-app-bim-qto-api", version = "0.1.0" }
+tpt-app-bim-qto-auth = { path = "crates/tpt-app-bim-qto-auth", version = "0.1.0" }

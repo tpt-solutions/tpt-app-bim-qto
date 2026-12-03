@@ -87,6 +87,7 @@ Needs a person (not done here):
 - Confirm the CODEOWNERS team slug (`@tpt-solutions/tpt-solutions` is a placeholder) and set branch protection on `master`.
 - Decide how to commit. Nothing is committed yet.
 - Give me a test Postgres URL (`TPT_TEST_DATABASE_URL`) so the migrations and RLS tests can run. The local server on port 5433 needs a password.
+- Decide whether `tpt-c-model` may bring `serde` into this app. spec §4 bans it, but tpt-construction depends on it. Without that, model ingestion cannot deserialize the neutral model.
 - Confirm the neutral-model export format with the `tpt-app-bim` author.
 - If TypeScript is wanted in the frontend, get a policy exception from the spec author.
 - ADR 0003 (JWT) and the issuer choice (HS256 or Supabase Auth) are open.
@@ -212,18 +213,26 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [ ] Persist adapter trait so the SQLite edge adapter can slot in later (Phase 3)
 
 ### Object storage (spec §8, §10)
-- [ ] Minimal SigV4 signer over hyper: presign, GET, PUT (ADR 0004)
-- [ ] Unit tests against AWS SigV4 published test vectors
+- [x] Minimal SigV4 signer over hyper: presign, GET, PUT (ADR 0004)
+  - `sign()` and `presign()` in `sigv4.rs`. GET, PUT and DELETE over hyper in `object_store.rs`, plus `presigned_get_url`. Tested against a loopback store. Not yet run against MinIO.
+- [x] Unit tests against AWS SigV4 published test vectors
+  - The AWS documented GET example matches its signature. Other AWS vectors are not added yet.
 - [ ] Security review of the signing code before merge
 - [ ] Integration test against a local S3-compatible service (e.g. MinIO)
+  - Loopback test with a fake store that recomputes signatures is done. MinIO is not run: no Docker daemon.
 - [ ] Neutral models, PDFs, exports go to S3 only, never local disk
+  - The client exists. No caller uses it yet.
 
 ### Auth (spec §0, §1 scope)
-- [ ] `jsonwebtoken` with `rust_crypto` feature, verified to pull no `ring` (ADR 0003)
+- [x] `jsonwebtoken` with `rust_crypto` feature, verified to pull no `ring` (ADR 0003)
+  - Superseded: `jsonwebtoken` pulls `serde`, which spec §4 bans. Verification is in-house HS256 on hmac/sha2 (ADR 0003).
 - [ ] JWT validation middleware: signature, expiry, issuer, audience
-- [ ] Extract `tenant_id` and user identity from claims
+  - The validator checks all four (`tpt-app-bim-qto-auth`, 16 tests). It is wired into the gateway: `GET /api/v1/me` requires a valid bearer token, and the server reads `TPT_JWT_SECRET`, `TPT_JWT_ISSUER` and `TPT_JWT_AUDIENCE`. Verified with curl: 200 for a valid token, 401 otherwise. Project-scoped routes do not exist yet.
+- [x] Extract `tenant_id` and user identity from claims
+  - `Claims { sub, tenant_id, exp, iss }`. `bearer_token()` reads the `Authorization` header.
 - [ ] Project-scoped authorization check on every `/projects/:pid/...` route
 - [ ] Tests: expired token, wrong issuer, wrong tenant, valid token
+  - Done: expired, wrong issuer, wrong audience, valid, tampered, `alg: none`. Not done: wrong tenant, which needs project authorization.
 
 ### Model ingestion (spec §7, §10)
 - [ ] `POST /api/v1/projects/:pid/models` accepts `{ "neutral_model_key": "s3://..." }`
@@ -236,6 +245,7 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 
 ### tpt-construction wiring
 - [ ] Path or git dependency on `tpt-c-model` pinned to a revision
+  - Blocked: `tpt-c-model` depends on `serde` and `serde_derive`, which spec §4 bans. `tpt-app-bim` already has serde in its tree through tpt-construction. Decision needed (see Status).
 - [ ] Path or git dependency on `tpt-c-quantities`, `tpt-c-classification`, `tpt-c-geometry` pinned (used from Phase 2)
 
 ### Packaging

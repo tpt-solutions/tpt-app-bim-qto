@@ -6,19 +6,21 @@ Rust direct dependencies (workspace, as of 2026-12-03):
 
 | Crate | Version | Licence | Used by | Source | Notes |
 |---|---|---|---|---|---|
-| `hyper` | 1.13.0 | MIT | api, server | crates.io | Features: `http1`, `server`. No default features. |
+| `hyper` | 1.13.0 | MIT | api, server, persist | crates.io | Features: `http1`, `client`, `server`. No default features. |
 | `hyper-util` | 0.1.21 | MIT | server | crates.io | Features: `tokio`, `http1`, `server-graceful`. |
 | `http` | 1.6.0 | MIT OR Apache-2.0 | api, server | crates.io | Dual licence; MIT option used. |
 | `http-body-util` | 0.1.5 | MIT | api, server | crates.io | |
 | `bytes` | 1.12.2 | MIT | api, server | crates.io | |
 | `tokio` | 1.54.1 | MIT | server | crates.io | Features: `rt-multi-thread`, `net`, `macros`, `signal`, `time`, `sync`. |
 | `nanojson` | 0.6.0 | MIT | api, server | crates.io | Features: `std` only. `derive` is off (no proc-macros, spec §4). |
+| `hmac` | 0.12.1 | MIT OR Apache-2.0 | auth, persist | crates.io | HMAC-SHA256 for HS256 (ADR 0003) and SigV4 (ADR 0004). MIT option used. |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 | auth, persist | crates.io | SHA-256. MIT option used. |
 
-Pinned engine dependency (not yet referenced by any crate):
+Pinned engine dependency (not yet referenced by any crate; blocked, see ADR 0004 and todo.md):
 
 | Crate | Pin | Licence | Notes |
 |---|---|---|---|
-| `tpt-c-model` | git `tpt-solutions/tpt-construction` rev `ec0a478c507fcd9002b46784048402a2bad2ea7b` | per upstream | The same pin as `tpt-app-bim`. Added to the workspace when model ingestion starts. |
+| `tpt-c-model` | git `tpt-solutions/tpt-construction` rev `ec0a478c507fcd9002b46784048402a2bad2ea7b` | per upstream | The same pin as `tpt-app-bim`. Not added: it depends on `serde` and `serde_derive`, which spec §4 bans. Waiting on a decision (todo.md). |
 
 Pending git dependency (not yet in `Cargo.toml`; needs its pinned commit first):
 
@@ -31,7 +33,8 @@ Crates ruled out and why:
 | Crate | Reason |
 |---|---|
 | `axum` | `sync_wrapper` is Apache-2.0 only. See [ADR 0010](adr/0010-http-stack-hyper-not-axum.md). |
-| `serde`, `serde_json` | Spec §4 bans them. |
+| `serde`, `serde_json` | Spec §4 bans them. `jsonwebtoken` pulls them in, so it is not used (ADR 0003). |
+| `jsonwebtoken` | Depends on `serde` and `serde_json`. See ADR 0003. |
 | `ring` | Apache-2.0 only in the tree. Banned in `deny.toml`. |
 | `openssl`, `openssl-sys` | Apache-2.0 only. Banned. |
 | `webpki-roots` | MPL-2.0. Banned. |

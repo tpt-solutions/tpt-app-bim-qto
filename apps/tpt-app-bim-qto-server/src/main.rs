@@ -4,13 +4,18 @@
 //! Configuration comes from the environment (ConfigMap in Kubernetes):
 //! - `TPT_BIND_ADDR` — listen address, default `127.0.0.1:8080`
 //! - `TPT_SHUTDOWN_GRACE_SECS` — drain window after SIGTERM, default `25`
+//! - `TPT_JWT_SECRET` — HS256 shared secret. Unset means every protected route returns 401.
+//! - `TPT_JWT_ISSUER` — optional. Required `iss` claim.
+//! - `TPT_JWT_AUDIENCE` — optional. Required `aud` value.
 //!
 //! Logs are one JSON object per line on stdout. The process holds no local state.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use http::{Request, Response};
@@ -21,6 +26,8 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
+use tpt_app_bim_qto_api::Gateway;
+use tpt_app_bim_qto_auth::Validator;
 
 const DEFAULT_BIND: &str = "127.0.0.1:8080";
 const DEFAULT_GRACE_SECS: u64 = 25;
@@ -55,14 +62,15 @@ async fn main() -> std::process::ExitCode {
         ],
     );
 
-    serve(listener, grace).await;
+    let gateway = Arc::new(build_gateway());
+    serve(listener, grace, gateway).await;
     log("info", "stopped", &[]);
     std::process::ExitCode::SUCCESS
 }
 
 /// Accept connections until a shutdown signal arrives, then drain in-flight
 /// connections for at most `grace`.
-async fn serve(listener: TcpListener, grace: Duration) {
+async fn serve(listener: TcpListener, grace: Duration, gateway: Arc<Gateway>) {
     let graceful = GracefulShutdown::new();
     let mut shutdown = pin!(shutdown_signal());
 
@@ -77,7 +85,10 @@ async fn serve(listener: TcpListener, grace: Duration) {
                     }
                 };
                 let conn = http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), service_fn(handle));
+                    .serve_connection(TokioIo::new(stream), {
+                        let gateway = gateway.clone();
+                        service_fn(move |req| handle(gateway.clone(), req))
+                    });
                 let watched = graceful.watch(conn);
                 tokio::spawn(async move {
                     if let Err(e) = watched.await {
@@ -98,8 +109,49 @@ async fn serve(listener: TcpListener, grace: Duration) {
     }
 }
 
-async fn handle(req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
-    Ok(tpt_app_bim_qto_api::route(&req))
+async fn handle(
+    gateway: Arc<Gateway>,
+    req: Request<Incoming>,
+) -> Result<Response<Full<Bytes>>, Infallible> {
+    Ok(gateway.handle(&req, now_secs()))
+}
+
+/// Build the gateway from the JWT environment. Without a secret, auth is off and
+/// every protected route returns 401 (fail closed).
+fn build_gateway() -> Gateway {
+    let Ok(secret) = std::env::var("TPT_JWT_SECRET") else {
+        log(
+            "warn",
+            "TPT_JWT_SECRET not set; protected routes will return 401",
+            &[],
+        );
+        return Gateway::new(None);
+    };
+    if secret.len() < 32 {
+        log(
+            "warn",
+            "TPT_JWT_SECRET is shorter than 32 bytes; protected routes will return 401",
+            &[],
+        );
+        return Gateway::new(None);
+    }
+    let mut validator = Validator::new(secret.as_bytes());
+    if let Ok(issuer) = std::env::var("TPT_JWT_ISSUER") {
+        validator = validator.with_issuer(issuer);
+    }
+    if let Ok(audience) = std::env::var("TPT_JWT_AUDIENCE") {
+        validator = validator.with_audience(audience);
+    }
+    Gateway::new(Some(validator))
+}
+
+/// Seconds since the Unix epoch. If the clock is before the epoch, returns `u64::MAX`,
+/// so every token looks expired and the server fails closed.
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(u64::MAX)
 }
 
 /// Resolves on Ctrl-C everywhere, and additionally on SIGTERM on Unix (Kubernetes sends SIGTERM).

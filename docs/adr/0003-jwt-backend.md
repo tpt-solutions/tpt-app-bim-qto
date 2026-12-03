@@ -1,13 +1,22 @@
-# ADR 0003: JWT backend
+# ADR 0003: JWT backend is in-house HS256 on hmac and sha2
 
-Status: Proposed. The crate is not in the tree yet. It is verified when `tpt-app-bim-qto-auth` adds it.
+Status: Accepted. This replaces the earlier draft, which chose `jsonwebtoken`.
 
 ## Context
-Spec §8 and todo.md Phase 1 need JWT validation: signature, expiry, issuer and audience, then extraction of `tenant_id` and user identity. Spec §4 lists `jsonwebtoken` (MIT). `ring` is banned, and `jsonwebtoken`'s default crypto backend uses `ring`.
+Spec §8 and todo.md Phase 1 need JWT validation: signature, expiry, issuer, audience, then extraction of `tenant_id` and the user identity.
+
+The first draft picked `jsonwebtoken` with the `rust_crypto` feature. Checking that choice showed a conflict. `jsonwebtoken` depends on `serde` and `serde_json`. Spec §4 explicitly bans both ("user preference: compile-time cost too high"). Its default crypto backend, `ring`, is banned by spec §0. Turning off default features removes `ring` but not `serde`.
+
+`tpt-app-bim` faced the same constraint and made the same call in its ADR 0006 (HS256 in Phase 1) and its `tpt-app-bim-auth` crate.
 
 ## Decision
-Use `jsonwebtoken` with the `rust_crypto` feature. Confirm with `cargo tree -i ring` that `ring` is absent before the crate merges. Keep the default features off.
+- `tpt-app-bim-qto-auth` verifies HS256 tokens with `hmac` and `sha2` (both MIT OR Apache-2.0). Claims are read with `nanojson`. No serde.
+- Any `alg` other than `HS256`, including `none`, is rejected. The signature is compared in constant time.
+- Required claims: `sub`, `tenant_id`, `exp`. `iss` and `aud` are checked when configured.
+- The implementation is ported from `tpt-app-bim-auth` (same owner) and extended with the audience check.
+- Issuing tokens is not decided. The sibling's ADR 0009 proposes Supabase Auth as the issuer. Switching to asymmetric keys needs a new ADR.
 
 ## Consequences
-- `rust_crypto` pulls RustCrypto crates. Their licences are MIT OR Apache-2.0 and need a `cargo deny` pass.
-- The issuer and key setup (HS256 or asymmetric, and the issuer service) are open. The sibling `tpt-app-bim` has ADR 0006 (HS256 for phase 1) and ADR 0009 (Supabase Auth issuer). Decide here before the auth crate lands.
+- We own the verifier. It needs the security review listed in todo.md (Security: JWT validation).
+- The shared secret comes from a Kubernetes Secret and must be rotated carefully, since every verifier holds it.
+- `serde` stays out of the tree. `cargo tree -i serde` must print nothing.
