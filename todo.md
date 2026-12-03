@@ -86,6 +86,7 @@ Needs a person (not done here):
 - Upgrade `lopdf` to 0.42 or later, or carry a depth-capped fork (RUSTSEC-2026-0187). This blocks any PDF parse.
 - Confirm the CODEOWNERS team slug (`@tpt-solutions/tpt-solutions` is a placeholder) and set branch protection on `master`.
 - Decide how to commit. Nothing is committed yet.
+- Give me a test Postgres URL (`TPT_TEST_DATABASE_URL`) so the migrations and RLS tests can run. The local server on port 5433 needs a password.
 - Confirm the neutral-model export format with the `tpt-app-bim` author.
 - If TypeScript is wanted in the frontend, get a policy exception from the spec author.
 - ADR 0003 (JWT) and the issuer choice (HS256 or Supabase Auth) are open.
@@ -187,17 +188,27 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 
 ### Persistence (spec §8)
 - [ ] Postgres: `tokio-postgres` with **no TLS feature**, pooled via `deadpool`
-- [ ] Migration tooling chosen and committed (e.g. plain SQL migrations in `crates/tpt-app-bim-qto-persist/migrations/`)
-- [ ] Migration 001: `projects` table
-- [ ] Migration 002: `models` table
-- [ ] Migration 003: `rule_sets` table (`rules JSONB`)
-- [ ] Migration 004: `takeoffs` table
-- [ ] Migration 005: `quantities` table
-- [ ] Migration 006: `quantity_audit` table
-- [ ] Migration 007: `takeoffs_2d` table
-- [ ] Migration 008: `measurements_2d` table
-- [ ] Row-Level Security enabled on every tenant-scoped table, keyed on `tenant_id` (ADR 0006)
+- [x] Migration tooling chosen and committed (plain SQL migrations in `crates/tpt-app-bim-qto-persist/migrations/`, applied with `psql`)
+- [x] Migration 001: `projects` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 002: `models` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 003: `rule_sets` table (`rules JSONB`)
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 004: `takeoffs` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 005: `quantities` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 006: `quantity_audit` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 007: `takeoffs_2d` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Migration 008: `measurements_2d` table
+  - SQL written with tenant RLS. Static check passes. Not yet applied to a database.
+- [x] Row-Level Security enabled on every tenant-scoped table, keyed on `tenant_id` (ADR 0006)
+  - Written in migrations 001 to 008. Checked statically by `scripts/check-migrations.sh`. Not yet run against Postgres.
 - [ ] RLS policy tests: cross-tenant read and write attempts are denied
+  - Blocked: needs a test Postgres (`TPT_TEST_DATABASE_URL`). The local server on port 5433 requires a password I was not given.
 - [ ] Persist adapter trait so the SQLite edge adapter can slot in later (Phase 3)
 
 ### Object storage (spec §8, §10)

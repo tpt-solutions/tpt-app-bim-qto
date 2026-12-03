@@ -66,3 +66,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t tpt-app-bim-qto-server:ci .
+
+  # Migrations: static RLS check, then apply to a disposable Postgres (ADR 0006).
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: tpt_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TPT_TEST_DATABASE_URL: postgres://postgres@localhost:5432/tpt_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: ./scripts/check-migrations.sh
