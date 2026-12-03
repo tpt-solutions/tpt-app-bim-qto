@@ -1,0 +1,401 @@
+Design Specification: tpt-app-bim-qto
+Project: tpt-app-bim-qto
+Status: Draft v1
+License: MIT OR Apache-2.0 (output)
+Maintainer: TPT Solutions
+0. Hard Constraint
+No Apache-2.0-only dependencies allowed anywhere in the transitive tree.
+Same policy as tpt-app-bim. Dual-licensed MIT OR Apache-2.0 crates are acceptable (consumer picks MIT). Enforced by cargo deny check licenses on every CI run.
+1. Purpose
+tpt-app-bim-qto is the application shell for quantity takeoff operations. It aggregates measurement logic from tpt-construction crates and exposes it via HTTP APIs and a TypeScript/WASM frontend.
+This app contains zero domain logic. All measurement, classification, and quantity logic lives in tpt-construction (tpt-c-quantities, tpt-c-classification, tpt-c-geometry, tpt-c-model).
+This app emits quantities with units and provenance — never money. The moment a rate or currency appears, you've crossed into tpt-app-construction. This is the hard boundary.
+2. Scope
+In Scope (App Layer)
+HTTP API for model ingestion, measurement rule configuration, quantity extraction
+2D takeoff tools (PDF/DXF overlay with manual measurement)
+3D takeoff tools (model-based measurement with rule application)
+Measurement rule engine UI (NRM2, CESMM4, MasterFormat, custom rules)
+Quantity audit trail (every number traceable to a measurement)
+Version comparison (what changed between IFC revisions)
+Export to CSV, XLSX, and downstream estimating systems
+Persistence: projects, models, measurement rules, quantity sets, audit logs
+Auth, tenancy, project-scoped authorization
+Packaging, deploy, migrations
+Out of Scope (Engine Layer — lives in tpt-construction)
+Quantity extraction algorithms → tpt-c-quantities
+Measurement rules → tpt-c-quantities
+Classification mapping → tpt-c-classification
+Neutral model consumption → tpt-c-model
+Geometry queries → tpt-c-geometry
+XLSX export → tpt-c-xlsx
+CSV export → tpt-c-csv
+Out of Scope (Other Apps)
+IFC parsing → tpt-app-bim (we consume the neutral model, not raw IFC)
+Clash detection → tpt-app-bim
+Pricing, cost estimation → tpt-app-construction
+Scheduling → tpt-app-construction
+3. Workspace Layout
+tpt-app-bim-qto/
+├── Cargo.toml
+├── deny.toml
+├── crates/
+│   ├── tpt-app-bim-qto-api/          # axum HTTP gateway
+│   ├── tpt-app-bim-qto-persist/      # tokio-postgres / rusqlite adapters
+│   ├── tpt-app-bim-qto-auth/         # JWT validation
+│   ├── tpt-app-bim-qto-rules/        # Measurement rule configuration UI logic
+│   ├── tpt-app-bim-qto-audit/        # Quantity audit trail
+│   └── tpt-app-bim-qto-wasm/         # WASM bindings for frontend
+├── apps/
+│   ├── tpt-app-bim-qto-server/       # Binary: unified backend
+│   └── tpt-app-bim-qto-web/          # TypeScript frontend (Vite + WASM)
+└── docs/
+    ├── adr/
+    └── api/
+
+4. Technology Stack (License-Verified)
+Layer
+Crate
+License
+Notes
+HTTP
+axum
+MIT
+Same as tpt-app-bim
+Async runtime
+tokio
+MIT
+MIT-only
+Serialization
+nanojson
+MIT
+Zero-dep, no proc-macros
+DB (server)
+tokio-postgres
+MIT OR Apache-2.0
+No TLS feature by default
+DB (edge)
+rusqlite
+MIT
+MIT-only
+Pooling
+deadpool
+MIT OR Apache-2.0
+Consumer picks MIT
+Auth
+jsonwebtoken
+MIT
+MIT-only
+PDF parsing
+lopdf
+MIT
+MIT-only. For 2D takeoff overlay
+XLSX export
+tpt-c-xlsx (from tpt-construction)
+MIT OR Apache-2.0
+Already vetted in tpt-construction
+CSV export
+tpt-c-csv (from tpt-construction)
+MIT OR Apache-2.0
+Already vetted
+WASM glue
+wasm-bindgen
+MIT OR Apache-2.0
+Consumer picks MIT
+Frontend
+Vite + SolidJS or vanilla TS
+MIT
+—
+Explicitly Banned
+sqlx — pulls webpki-roots (MPL-2.0) or openssl (Apache-2.0-only)
+ring — transitive Apache-2.0-only via BoringSSL
+serde / serde_json — user preference: compile-time cost too high
+pdf crate — Apache-2.0-only. Use lopdf (MIT) instead
+Any crate with native-tls feature enabled
+5. deny.toml Configuration
+Identical to tpt-app-bim. Same allow-list, same bans.
+[licenses]
+allow = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+]
+
+[bans]
+deny = [
+    { name = "openssl", reason = "Apache-2.0-only" },
+    { name = "openssl-sys", reason = "Apache-2.0-only" },
+    { name = "webpki-roots", reason = "MPL-2.0" },
+    { name = "ring", reason = "transitive Apache-2.0-only via BoringSSL" },
+    { name = "pdf", reason = "Apache-2.0-only" },
+]
+
+6. Dependency Graph
+tpt-app-bim-qto-server (binary)
+  ├── tpt-app-bim-qto-api
+  │     ├── tpt-app-bim-qto-auth
+  │     ├── tpt-app-bim-qto-rules
+  │     ├── tpt-app-bim-qto-audit
+  │     ├── axum, tokio, nanojson
+  │     └── tpt-c-quantities, tpt-c-classification, tpt-c-model, tpt-c-geometry
+  ├── tpt-app-bim-qto-persist
+  │     ├── tokio-postgres (no TLS feature)
+  │     └── rusqlite
+  ├── tpt-app-bim-qto-auth
+  │     └── jsonwebtoken
+  ├── tpt-app-bim-qto-rules
+  │     └── tpt-c-quantities (measurement rule engine)
+  └── tpt-app-bim-qto-audit
+        └── tpt-c-events (audit trail)
+
+tpt-app-bim-qto-wasm (wasm32-unknown-unknown)
+  ├── wasm-bindgen
+  ├── tpt-c-quantities
+  ├── tpt-c-classification
+  └── tpt-c-geometry
+
+No cycles. No sideways deps. All domain logic flows down into tpt-construction.
+7. API Design
+HTTP (axum)
+POST   /api/v1/projects/:pid/models              # Ingest neutral model (from tpt-app-bim)
+GET    /api/v1/projects/:pid/models              # List models
+GET    /api/v1/projects/:pid/models/:mid         # Model metadata
+
+POST   /api/v1/projects/:pid/rules               # Create measurement rule set
+GET    /api/v1/projects/:pid/rules               # List rule sets
+GET    /api/v1/projects/:pid/rules/:rid          # Get rule set
+PUT    /api/v1/projects/:pid/rules/:rid          # Update rule set
+
+POST   /api/v1/projects/:pid/takeoffs            # Start takeoff job
+GET    /api/v1/projects/:pid/takeoffs            # List takeoffs
+GET    /api/v1/projects/:pid/takeoffs/:tid       # Takeoff results (quantities)
+
+POST   /api/v1/projects/:pid/takeoffs/:tid/audit # Get audit trail for takeoff
+GET    /api/v1/projects/:pid/takeoffs/:tid/compare # Compare with another takeoff (version diff)
+
+POST   /api/v1/projects/:pid/takeoffs/:tid/export # Export to CSV/XLSX
+
+# 2D takeoff (PDF/DXF overlay)
+POST   /api/v1/projects/:pid/2d-takeoffs         # Upload PDF/DXF for manual measurement
+GET    /api/v1/projects/:pid/2d-takeoffs/:tid    # Get 2D takeoff measurements
+POST   /api/v1/projects/:pid/2d-takeoffs/:tid/measurements # Add manual measurement
+
+Payload Format
+All payloads use nanojson. No serde. Example:
+use nanojson::{Serialize, Deserialize};
+
+#[derive(Serialize, Deserialize)]
+pub struct QuantityResponse {
+    pub id: String,
+    pub element_id: String,
+    pub classification: String,
+    pub quantity: f64,
+    pub unit: String,
+    pub provenance: Provenance, // Trace back to measurement
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Provenance {
+    pub measurement_id: String,
+    pub rule_id: String,
+    pub computed_at: String,
+}
+
+8. Persistence
+PostgreSQL (server)
+CREATE TABLE projects (
+    id UUID PRIMARY KEY,
+    name TEXT NOT NULL,
+    tenant_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE models (
+    id UUID PRIMARY KEY,
+    project_id UUID NOT NULL REFERENCES projects(id),
+    name TEXT NOT NULL,
+    neutral_model_key TEXT NOT NULL, -- S3 key to serialized tpt-c-model JSON
+    version INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE rule_sets (
+    id UUID PRIMARY KEY,
+    project_id UUID NOT NULL REFERENCES projects(id),
+    name TEXT NOT NULL,
+    standard TEXT NOT NULL, -- 'NRM2', 'CESMM4', 'MasterFormat', 'Custom'
+    rules JSONB NOT NULL, -- Serialized measurement rules
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE takeoffs (
+    id UUID PRIMARY KEY,
+    project_id UUID NOT NULL REFERENCES projects(id),
+    model_id UUID NOT NULL REFERENCES models(id),
+    rule_set_id UUID NOT NULL REFERENCES rule_sets(id),
+    status TEXT NOT NULL, -- pending | running | completed | failed
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE TABLE quantities (
+    id UUID PRIMARY KEY,
+    takeoff_id UUID NOT NULL REFERENCES takeoffs(id),
+    element_id TEXT NOT NULL,
+    classification TEXT NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL,
+    unit TEXT NOT NULL,
+    measurement_id UUID NOT NULL,
+    rule_id TEXT NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE quantity_audit (
+    id UUID PRIMARY KEY,
+    quantity_id UUID NOT NULL REFERENCES quantities(id),
+    event_type TEXT NOT NULL, -- 'created', 'adjusted', 'overridden'
+    old_value DOUBLE PRECISION,
+    new_value DOUBLE PRECISION,
+    changed_by UUID,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE takeoffs_2d (
+    id UUID PRIMARY KEY,
+    project_id UUID NOT NULL REFERENCES projects(id),
+    file_key TEXT NOT NULL, -- S3 key to PDF/DXF
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE measurements_2d (
+    id UUID PRIMARY KEY,
+    takeoff_2d_id UUID NOT NULL REFERENCES takeoffs_2d(id),
+    measurement_type TEXT NOT NULL, -- 'length', 'area', 'count'
+    value DOUBLE PRECISION NOT NULL,
+    unit TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+SQLite (edge)
+Same schema, local to field device. Sync via CRDT deltas when online.
+File Storage
+Neutral models, PDFs, and exports live in S3-compatible object storage. Never local disk.
+9. Frontend
+Framework: SolidJS (MIT) or vanilla TS with custom reactive primitives
+Build: Vite (MIT)
+2D Viewer: PDF.js (Apache-2.0, but client-side only — not a Rust dep) or custom canvas renderer
+3D Viewer: WebGL/WebGPU renderer consuming glTF from tpt-c-gltf (via tpt-app-bim API)
+WASM: tpt-app-bim-qto-wasm compiled to wasm32-unknown-unknown
+Features:
+3D model viewer with element selection
+Measurement rule configuration UI (drag-and-drop rule builder)
+Takeoff job submission and progress tracking
+Quantity results table with audit trail (click any quantity → see measurement + rule)
+Version comparison (side-by-side or diff view)
+2D takeoff overlay (upload PDF, draw measurements, assign classifications)
+Export to CSV/XLSX
+10. Integration with tpt-app-bim
+tpt-app-bim-qto does not parse IFC files directly. It consumes the neutral model (tpt-c-model) produced by tpt-app-bim.
+Workflow:
+User uploads IFC to tpt-app-bim
+tpt-app-bim parses IFC → neutral model → stores in S3
+tpt-app-bim-qto ingests neutral model from S3 (via API call or shared storage)
+User configures measurement rules in tpt-app-bim-qto
+User runs takeoff → tpt-c-quantities extracts quantities → stored in DB
+User exports quantities to CSV/XLSX or sends to tpt-app-construction for pricing
+API contract:
+
+POST /api/v1/projects/:pid/models
+{
+  "neutral_model_key": "s3://bucket/project-123/model-456.json"
+}
+
+tpt-app-bim-qto fetches the neutral model from S3, deserializes it into tpt-c-model, and runs quantity extraction.
+11. Integration with tpt-app-construction
+tpt-app-bim-qto exports quantities (with units and provenance) to tpt-app-construction. tpt-app-construction applies rates and produces cost estimates.
+Export format:
+
+{
+  "takeoff_id": "abc-123",
+  "quantities": [
+    {
+      "element_id": "wall-001",
+      "classification": "NRM2:2.3.1",
+      "quantity": 45.6,
+      "unit": "m2",
+      "provenance": {
+        "measurement_id": "meas-789",
+        "rule_id": "rule-001"
+      }
+    }
+  ]
+}
+
+tpt-app-construction ingests this JSON, matches classifications to cost items, applies rates, and produces an estimate.
+12. Deployment
+Backend: Docker image, stateless, horizontally scalable. Kubernetes Deployment + Service + ConfigMap + Secret.
+Frontend: static assets on S3 + CloudFront (or Nginx).
+Database: managed PostgreSQL (RDS, Supabase, or self-hosted).
+Object storage: S3-compatible.
+13. CI Pipeline
+Identical to tpt-app-bim. Same six gates:
+
+name: CI
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace --all-features
+      - run: cargo doc --workspace --no-deps
+      - run: cargo deny check
+      - run: ./scripts/check-spdx-headers.sh
+      - run: ./scripts/check-workspace-members.sh
+
+14. Milestones
+Phase
+Weeks
+Deliverable
+1. Foundation
+1–4
+Workspace scaffolded, tpt-app-bim-qto-api serves neutral model ingestion, Postgres schema live, JWT auth, CI green with cargo deny
+2. Measurement Rules
+5–8
+Rule configuration UI, NRM2/CESMM4/MasterFormat templates, rule engine wired to tpt-c-quantities
+3. Takeoff + Audit
+9–12
+Takeoff job execution, quantity results UI, audit trail (click quantity → see measurement + rule), version comparison
+4. 2D Takeoff + Export
+13–16
+PDF upload, 2D measurement tools, CSV/XLSX export, integration test with tpt-app-construction
+15. Verification Checklist (Pre-Commit)
+Before any crate enters the workspace:
+cargo deny check licenses — green
+cargo deny check bans — green
+cargo tree | grep -i openssl — empty
+cargo tree | grep -i webpki-roots — empty
+cargo tree | grep -i ring — empty
+cargo tree | grep -i "^pdf " — empty (use lopdf instead)
+Every new dep has its license manually verified on crates.io
+16. Open Questions
+PDF parsing: lopdf is MIT but may not handle all PDF variants. Fallback: pdfium-render (MIT) or external tool (Poppler via FFI).
+Measurement standards: How do we encode NRM2/CESMM4 rules? JSON schema? Custom DSL? (Recommendation: JSON schema for flexibility, validated against standard definitions.)
+2D takeoff: Should 2D measurements feed back into the 3D model (e.g., "this wall is 45m2, not 42m2 as the model says")? (Recommendation: yes, with audit trail showing override.)
+Multi-tenancy: Row-level security in Postgres, not separate databases.
+17. Next Steps
+Create tpt-app-bim-qto repo with the layout above.
+Commit deny.toml and the CI workflow before any Rust code.
+Scaffold tpt-app-bim-qto-api with a /health endpoint.
+Run cargo deny check — must be green on an empty workspace.
+Add neutral model ingestion endpoint wired to tpt-c-quantities.
+First integration test: ingest neutral model → apply measurement rules → extract quantities → export to CSV.

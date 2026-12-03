@@ -1,0 +1,39 @@
+# cargo-deny policy for tpt-app-bim-qto — spec.txt §5 (identical to tpt-app-bim).
+# Apache-2.0 is NOT allowed as a sole license. Dual-licensed "MIT OR Apache-2.0"
+# crates pass because the MIT option is selected at consumption.
+
+[advisories]
+
+[licenses]
+allow = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    { name = "openssl", reason = "Apache-2.0-only" },
+    { name = "openssl-sys", reason = "Apache-2.0-only" },
+    { name = "webpki-roots", reason = "MPL-2.0" },
+    { name = "ring", reason = "transitive Apache-2.0-only via BoringSSL" },
+    { name = "sqlx", reason = "pulls webpki-roots or openssl" },
+    { name = "pdf", reason = "Apache-2.0-only; use lopdf (MIT)" },
+]
+
+[sources]
+# Git sources, pinned by rev in Cargo.toml: tpt-construction engine crates (ADR 0007)
+# and our tpt-pdf fork (ADR 0009).
+allow-git = [
+    "https://github.com/tpt-solutions/tpt-construction.git",
+    "https://github.com/tpt-solutions/tpt-pdf.git",
+]
+unknown-registry = "deny"
+unknown-git = "deny"

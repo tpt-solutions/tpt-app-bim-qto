@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+[package]
+name = "tpt-app-bim-qto-server"
+description = "Unified backend binary for tpt-app-bim-qto. Stateless; config from env."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tpt-app-bim-qto-server"
+path = "src/main.rs"
+
+[dependencies]
+tpt-app-bim-qto-api.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+nanojson.workspace = true
+tokio.workspace = true

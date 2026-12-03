@@ -1,0 +1,68 @@
+name: CI
+
+on: [push, pull_request]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The six spec §13 gates, plus the WASM build for the frontend target (spec §9).
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace --all-features
+      - name: WASM build (spec §9 target)
+        run: cargo build -p tpt-app-bim-qto-wasm --target wasm32-unknown-unknown --release
+      - run: cargo doc --workspace --no-deps
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - run: ./scripts/check-spdx-headers.sh
+      - run: ./scripts/check-workspace-members.sh
+
+  # npm licence gate (spec §0). Skips until the web app exists.
+  npm-licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./scripts/check-npm-licenses.sh
+
+  # Web build and tests. Runs only when the web app exists.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect web app
+        id: detect
+        run: |
+          if [ -f apps/tpt-app-bim-qto-web/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: 22
+      - name: Install dependencies
+        if: steps.detect.outputs.present == 'true'
+        run: npm ci --prefix apps/tpt-app-bim-qto-web
+      - name: Build
+        if: steps.detect.outputs.present == 'true'
+        run: npm run build --prefix apps/tpt-app-bim-qto-web
+      - name: Test
+        if: steps.detect.outputs.present == 'true'
+        run: npm test --prefix apps/tpt-app-bim-qto-web --if-present
+
+  # Container image build (todo.md Phase 1, spec §12). Not pushed from CI yet.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tpt-app-bim-qto-server:ci .

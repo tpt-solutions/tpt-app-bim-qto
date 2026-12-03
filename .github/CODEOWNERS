@@ -1,0 +1,9 @@
+# Code owners for tpt-app-bim-qto. TPT Solutions owns every path.
+# Placeholder team slug: confirm the real GitHub team before merging this file.
+*                              @tpt-solutions/tpt-solutions
+/deny.toml                     @tpt-solutions/tpt-solutions
+/scripts/                      @tpt-solutions/tpt-solutions
+/.github/                      @tpt-solutions/tpt-solutions
+/docs/adr/                     @tpt-solutions/tpt-solutions
+/crates/tpt-app-bim-qto-auth/  @tpt-solutions/tpt-solutions
+/crates/tpt-app-bim-qto-persist/ @tpt-solutions/tpt-solutions

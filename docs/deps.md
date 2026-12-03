@@ -1,0 +1,41 @@
+# Dependency register
+
+Every dependency is recorded here with its licence and source (todo.md, cross-cutting). The licence comes from `cargo metadata` and was checked against the crates.io entry.
+
+Rust direct dependencies (workspace, as of 2026-12-03):
+
+| Crate | Version | Licence | Used by | Source | Notes |
+|---|---|---|---|---|---|
+| `hyper` | 1.13.0 | MIT | api, server | crates.io | Features: `http1`, `server`. No default features. |
+| `hyper-util` | 0.1.21 | MIT | server | crates.io | Features: `tokio`, `http1`, `server-graceful`. |
+| `http` | 1.6.0 | MIT OR Apache-2.0 | api, server | crates.io | Dual licence; MIT option used. |
+| `http-body-util` | 0.1.5 | MIT | api, server | crates.io | |
+| `bytes` | 1.12.2 | MIT | api, server | crates.io | |
+| `tokio` | 1.54.1 | MIT | server | crates.io | Features: `rt-multi-thread`, `net`, `macros`, `signal`, `time`, `sync`. |
+| `nanojson` | 0.6.0 | MIT | api, server | crates.io | Features: `std` only. `derive` is off (no proc-macros, spec §4). |
+
+Pinned engine dependency (not yet referenced by any crate):
+
+| Crate | Pin | Licence | Notes |
+|---|---|---|---|
+| `tpt-c-model` | git `tpt-solutions/tpt-construction` rev `ec0a478c507fcd9002b46784048402a2bad2ea7b` | per upstream | The same pin as `tpt-app-bim`. Added to the workspace when model ingestion starts. |
+
+Pending git dependency (not yet in `Cargo.toml`; needs its pinned commit first):
+
+| Crate | Source | Licence | Notes |
+|---|---|---|---|
+| `tpt-pdf-core` (and the other `tpt-pdf-*` crates Phase 4 needs) | git `tpt-solutions/tpt-pdf`, branch `master`, pin TBD | MIT OR Apache-2.0 | Our fork with the licence fixes in ADR 0009. `lopdf` 0.33 advisory RUSTSEC-2026-0187 is still open. |
+
+Crates ruled out and why:
+
+| Crate | Reason |
+|---|---|
+| `axum` | `sync_wrapper` is Apache-2.0 only. See [ADR 0010](adr/0010-http-stack-hyper-not-axum.md). |
+| `serde`, `serde_json` | Spec §4 bans them. |
+| `ring` | Apache-2.0 only in the tree. Banned in `deny.toml`. |
+| `openssl`, `openssl-sys` | Apache-2.0 only. Banned. |
+| `webpki-roots` | MPL-2.0. Banned. |
+| `sqlx` | Pulls `webpki-roots` or `openssl`. Banned. |
+| `pdf` | Apache-2.0 only. Use `lopdf` (MIT). |
+
+Verified on 2026-12-03: `cargo deny check` passes with the current tree, and `openssl`, `ring`, `webpki-roots` and `sync_wrapper` are absent from it.
