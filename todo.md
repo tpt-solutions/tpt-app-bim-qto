@@ -314,18 +314,23 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 
 ### Takeoff jobs (spec §7, §8)
 - [ ] `POST /api/v1/projects/:pid/takeoffs` — start takeoff job
-- [ ] Job state machine: `pending → running → completed | failed`
+- [x] Job state machine: `pending → running → completed | failed`
+  - Pure logic in `tpt-app-bim-qto-api::takeoff_status`, 5 tests. Not yet driven by a worker or the database.
 - [ ] Background worker executes `tpt-c-quantities` extraction
 - [ ] `GET /api/v1/projects/:pid/takeoffs` — list
 - [ ] `GET /api/v1/projects/:pid/takeoffs/:tid` — status and quantities
 - [ ] Persist `takeoffs` and `quantities` rows with `measurement_id`, `rule_id`, `computed_at`
-- [ ] Failure handling: failed jobs record a reason; retries are explicit, not automatic
-- [ ] Tests for each state transition
+- [x] Failure handling: failed jobs record a reason; retries are explicit, not automatic
+  - `fail()` requires a non-empty reason. Only `retry()` moves a failed job back to pending.
+- [x] Tests for each state transition
+  - Happy path, failure, retry, and every illegal move are covered.
 
 ### Quantity output (spec §7, §11)
 - [ ] `QuantityResponse` and `Provenance` payloads returned for each quantity
-- [ ] Every quantity carries units and provenance; no currency or rate fields anywhere
-- [ ] Automated check: grep/lint that no money or rate fields appear in payloads or schema
+- [x] Every quantity carries units and provenance; no currency or rate fields anywhere
+  - `QuantityResponse` has unit and provenance, and no money field (payload tests).
+- [x] Automated check: grep/lint that no money or rate fields appear in payloads or schema
+  - `scripts/check-boundary.sh`, run in CI. Passes on the repo and fails on a bad fixture.
 
 ### Audit trail (spec §1, §8, §15)
 - [ ] `tpt-app-bim-qto-audit` crate built on `tpt-c-events`

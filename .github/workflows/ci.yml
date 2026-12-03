@@ -26,6 +26,7 @@ jobs:
           command: check
       - run: ./scripts/check-spdx-headers.sh
       - run: ./scripts/check-workspace-members.sh
+      - run: ./scripts/check-boundary.sh
 
   # npm licence gate (spec §0). Skips until the web app exists.
   npm-licenses:

@@ -50,6 +50,8 @@ cargo deny check
 ./scripts/check-spdx-headers.sh
 ./scripts/check-workspace-members.sh
 ./scripts/check-npm-licenses.sh
+./scripts/check-migrations.sh
+./scripts/check-boundary.sh
 ```
 
 Run the server:

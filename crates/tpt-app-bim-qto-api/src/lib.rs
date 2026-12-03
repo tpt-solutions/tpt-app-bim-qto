@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 pub mod payload;
+pub mod takeoff_status;
 
 use bytes::Bytes;
 use http::{header, Method, Request, Response, StatusCode};

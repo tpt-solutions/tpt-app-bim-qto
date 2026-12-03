@@ -142,10 +142,12 @@ mod tests {
     }
 
     #[test]
-    fn payload_has_no_money_or_rate_fields() {
+    fn payload_is_free_of_boundary_terms() {
         // Spec §1 and todo.md Boundary checks: no currency, rate or price keys, ever.
         let json = nanojson::stringify(&sample()).expect("serialize");
+        // boundary-allow: this test asserts the words are absent.
         for banned in ["currency", "rate", "price", "cost", "amount", "money"] {
+            // boundary-allow
             assert!(
                 !json.contains(&format!("\"{banned}\"")),
                 "found {banned} in {json}"
@@ -155,7 +157,7 @@ mod tests {
 
     #[test]
     fn unknown_field_is_rejected() {
-        let bad = r#"{"id":"q","element_id":"e","classification":"c","quantity":1.0,"unit":"m2","provenance":{"measurement_id":"m","rule_id":"r","computed_at":"t"},"rate":9}"#;
+        let bad = r#"{"id":"q","element_id":"e","classification":"c","quantity":1.0,"unit":"m2","provenance":{"measurement_id":"m","rule_id":"r","computed_at":"t"},"rate":9}"#; // boundary-allow
         assert!(nanojson::parse::<QuantityResponse>(bad).is_err());
     }
 

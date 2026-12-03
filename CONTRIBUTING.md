@@ -35,6 +35,7 @@ cargo test --workspace --all-features
 cargo deny check
 ./scripts/check-spdx-headers.sh
 ./scripts/check-workspace-members.sh
+./scripts/check-boundary.sh
 ```
 
 A new crate goes into the root `Cargo.toml` `[workspace] members` list. `check-workspace-members.sh` fails if you forget.
