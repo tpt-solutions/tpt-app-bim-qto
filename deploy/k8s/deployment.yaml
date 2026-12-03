@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Stateless API server (spec §12). Scale horizontally; no local state (todo.md: horizontal scaling check).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tpt-app-bim-qto-server
+  labels:
+    app.kubernetes.io/name: tpt-app-bim-qto-server
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tpt-app-bim-qto-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tpt-app-bim-qto-server
+    spec:
+      # Must exceed TPT_SHUTDOWN_GRACE_SECS (ConfigMap, 25 s) so the drain finishes before SIGKILL.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          # Replace with the registry path and a released tag. CI builds the image but does not push it yet.
+          image: REPLACE_WITH_REGISTRY/tpt-app-bim-qto-server:REPLACE_WITH_TAG
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: tpt-app-bim-qto-config
+            - secretRef:
+                name: tpt-app-bim-qto-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

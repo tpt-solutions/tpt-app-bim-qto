@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 tpt-app-bim-qto-api.workspace = true
 tpt-app-bim-qto-auth.workspace = true
+tpt-app-bim-qto-persist.workspace = true
 bytes.workspace = true
 http.workspace = true
 http-body-util.workspace = true

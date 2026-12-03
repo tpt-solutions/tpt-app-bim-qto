@@ -77,6 +77,13 @@ pub fn parse_neutral_model(bytes: &[u8]) -> Result<Project, IngestError> {
     serde_json::from_slice::<Project>(bytes).map_err(|e| IngestError::Malformed(e.to_string()))
 }
 
+/// Serialized mock neutral model, for tests in other modules. Serde stays confined to this file.
+#[cfg(test)]
+pub(crate) fn mock_neutral_model_bytes(elements: usize, storeys: usize) -> Vec<u8> {
+    let project = tpt_c_model::mock::mock_project(elements, storeys);
+    serde_json::to_vec(&project).expect("serialize fixture")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
