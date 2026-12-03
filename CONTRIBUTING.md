@@ -14,7 +14,7 @@ Before a new dependency lands:
 4. Record it in [docs/deps.md](docs/deps.md) with its licence and source.
 5. Run `cargo deny check` and confirm it passes.
 
-Derive macros are not used (spec §4). Payloads use hand-written `nanojson` impls. Do not add `serde`.
+Derive macros are not used (spec §4). Payloads use hand-written `nanojson` impls. `serde` and `serde_json` are allowed only at the neutral-model boundary (`tpt-app-bim-qto-api::ingest`, ADR 0012). Do not use them anywhere else.
 
 ## SPDX headers
 

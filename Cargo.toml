@@ -36,6 +36,12 @@ sha2 = "0.10"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "macros", "signal", "time", "sync"] }
 # Payloads. Derive macros are off (spec §4: no proc-macros); impls are hand-written.
 nanojson = { version = "0.6", default-features = false, features = ["std"] }
+# Neutral-model parsing only (ADR 0012). Allowed in tpt-app-bim-qto-api::ingest and nowhere else.
+serde_json = "1"
+
+# tpt-construction neutral model, pinned to origin/master ec0a478 (the same pin as tpt-app-bim).
+# Do not use the local checkout path: it carries unpushed work. ADR 0012 covers its serde dependency.
+tpt-c-model = { git = "https://github.com/tpt-solutions/tpt-construction.git", rev = "ec0a478c507fcd9002b46784048402a2bad2ea7b", version = "0.1.0" }
 
 tpt-app-bim-qto-api = { path = "crates/tpt-app-bim-qto-api", version = "0.1.0" }
 tpt-app-bim-qto-auth = { path = "crates/tpt-app-bim-qto-auth", version = "0.1.0" }

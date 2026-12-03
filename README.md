@@ -52,6 +52,7 @@ cargo deny check
 ./scripts/check-npm-licenses.sh
 ./scripts/check-migrations.sh
 ./scripts/check-boundary.sh
+./scripts/check-serde-boundary.sh
 ```
 
 Run the server:

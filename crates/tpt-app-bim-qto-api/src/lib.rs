@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+pub mod ingest;
 pub mod payload;
 pub mod takeoff_status;
 

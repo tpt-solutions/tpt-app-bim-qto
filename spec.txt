@@ -109,7 +109,7 @@ MIT
 Explicitly Banned
 sqlx — pulls webpki-roots (MPL-2.0) or openssl (Apache-2.0-only)
 ring — transitive Apache-2.0-only via BoringSSL
-serde / serde_json — user preference: compile-time cost too high
+serde / serde_json — banned, except as transitive dependencies of tpt-c-model and in the neutral-model ingestion module that deserializes it (ADR 0012). All other payloads use nanojson.
 pdf crate — Apache-2.0-only. Use lopdf (MIT) instead
 Any crate with native-tls feature enabled
 5. deny.toml Configuration

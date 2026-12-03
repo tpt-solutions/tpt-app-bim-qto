@@ -11,6 +11,8 @@ publish.workspace = true
 
 [dependencies]
 tpt-app-bim-qto-auth.workspace = true
+tpt-c-model.workspace = true
+serde_json.workspace = true
 bytes.workspace = true
 http.workspace = true
 http-body-util.workspace = true

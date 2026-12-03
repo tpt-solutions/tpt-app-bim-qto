@@ -16,11 +16,13 @@ Rust direct dependencies (workspace, as of 2026-12-03):
 | `hmac` | 0.12.1 | MIT OR Apache-2.0 | auth, persist | crates.io | HMAC-SHA256 for HS256 (ADR 0003) and SigV4 (ADR 0004). MIT option used. |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | auth, persist | crates.io | SHA-256. MIT option used. |
 
-Pinned engine dependency (not yet referenced by any crate; blocked, see ADR 0004 and todo.md):
+Engine dependency, pinned (ADR 0007 in tpt-app-bim, ADR 0012 here):
 
 | Crate | Pin | Licence | Notes |
 |---|---|---|---|
-| `tpt-c-model` | git `tpt-solutions/tpt-construction` rev `ec0a478c507fcd9002b46784048402a2bad2ea7b` | per upstream | The same pin as `tpt-app-bim`. Not added: it depends on `serde` and `serde_derive`, which spec §4 bans. Waiting on a decision (todo.md). |
+| `tpt-c-model` | git `tpt-solutions/tpt-construction` rev `ec0a478c507fcd9002b46784048402a2bad2ea7b` | per upstream | The same pin as `tpt-app-bim`. Used by `tpt-app-bim-qto-api::ingest`. Brings in `serde` and `serde_derive`, allowed by ADR 0012. |
+| `serde_json` | 1.x | MIT OR Apache-2.0 | `tpt-app-bim-qto-api` only, in `ingest`. Allowed by ADR 0012 for neutral-model parsing. |
+| `serde` | 1.x (transitive) | MIT OR Apache-2.0 | Only under `tpt-c-model` and the api crate. See ADR 0012. |
 
 Pending git dependency (not yet in `Cargo.toml`; needs its pinned commit first):
 
@@ -33,7 +35,7 @@ Crates ruled out and why:
 | Crate | Reason |
 |---|---|
 | `axum` | `sync_wrapper` is Apache-2.0 only. See [ADR 0010](adr/0010-http-stack-hyper-not-axum.md). |
-| `serde`, `serde_json` | Spec §4 bans them. `jsonwebtoken` pulls them in, so it is not used (ADR 0003). |
+| `serde`, `serde_json` | Spec §4 bans them. Exception in ADR 0012 for the neutral model only. `jsonwebtoken` pulls them in, so it is not used (ADR 0003). |
 | `jsonwebtoken` | Depends on `serde` and `serde_json`. See ADR 0003. |
 | `ring` | Apache-2.0 only in the tree. Banned in `deny.toml`. |
 | `openssl`, `openssl-sys` | Apache-2.0 only. Banned. |

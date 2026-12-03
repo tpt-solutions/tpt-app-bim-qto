@@ -87,7 +87,7 @@ Needs a person (not done here):
 - Confirm the CODEOWNERS team slug (`@tpt-solutions/tpt-solutions` is a placeholder) and set branch protection on `master`.
 - Decide how to commit. Nothing is committed yet.
 - Give me a test Postgres URL (`TPT_TEST_DATABASE_URL`) so the migrations and RLS tests can run. The local server on port 5433 needs a password.
-- Decide whether `tpt-c-model` may bring `serde` into this app. spec §4 bans it, but tpt-construction depends on it. Without that, model ingestion cannot deserialize the neutral model.
+- Agree the spec §4 amendment (ADR 0012): `serde` only through `tpt-c-model`, and `serde_json` only in `tpt-app-bim-qto-api::ingest`. I made the change in spec.txt on your recommendation.
 - Confirm the neutral-model export format with the `tpt-app-bim` author.
 - If TypeScript is wanted in the frontend, get a policy exception from the spec author.
 - ADR 0003 (JWT) and the issuer choice (HS256 or Supabase Auth) are open.
@@ -237,15 +237,17 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 ### Model ingestion (spec §7, §10)
 - [ ] `POST /api/v1/projects/:pid/models` accepts `{ "neutral_model_key": "s3://..." }`
 - [ ] Server fetches the neutral model from S3 and deserializes into `tpt-c-model`
+  - Parsing is done: `ingest::parse_neutral_model` (round-trip test with `mock_project`). The fetch from S3 and the route are not wired, and both need the database.
 - [ ] Persist `models` row with version number
 - [ ] `GET /api/v1/projects/:pid/models` (list)
 - [ ] `GET /api/v1/projects/:pid/models/:mid` (metadata)
-- [ ] Reject malformed or oversize neutral models with a clear error
+- [x] Reject malformed or oversize neutral models with a clear error
+  - `ingest::parse_neutral_model`: 64 MiB cap checked before parsing, clear messages. Tested. The HTTP route is not wired yet.
 - [ ] Integration test: ingest a fixture neutral model end-to-end
 
 ### tpt-construction wiring
-- [ ] Path or git dependency on `tpt-c-model` pinned to a revision
-  - Blocked: `tpt-c-model` depends on `serde` and `serde_derive`, which spec §4 bans. `tpt-app-bim` already has serde in its tree through tpt-construction. Decision needed (see Status).
+- [x] Path or git dependency on `tpt-c-model` pinned to a revision
+  - Pinned to ec0a478, the same pin as `tpt-app-bim`. It brings in `serde`, which ADR 0012 allows for the neutral model only. Spec §4 is amended to match.
 - [ ] Path or git dependency on `tpt-c-quantities`, `tpt-c-classification`, `tpt-c-geometry` pinned (used from Phase 2)
 
 ### Packaging
