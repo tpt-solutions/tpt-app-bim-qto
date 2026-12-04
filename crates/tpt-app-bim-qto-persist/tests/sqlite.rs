@@ -13,6 +13,7 @@ fn measurement(element: &str, quantity: f64) -> Measurement {
         quantity,
         unit: "m2",
         rule_id: "rs-1".to_owned(),
+        rule_index: None,
     }
 }
 

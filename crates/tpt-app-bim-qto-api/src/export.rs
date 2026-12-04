@@ -11,8 +11,18 @@
 
 use crate::repo::QuantityRecord;
 
-/// Column names, in order, shared by the CSV and XLSX writers.
-pub const HEADERS: [&str; 8] = [
+/// One export row: a stored quantity, plus the code and note of the rule that produced it
+/// (ADR 0021). Both are `None` when the rule has none, or when no rule matched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportRow {
+    pub quantity: QuantityRecord,
+    pub rule_code: Option<String>,
+    pub rule_note: Option<String>,
+}
+
+/// Column names, in order, shared by the CSV and XLSX writers. The last two come from the
+/// rule (ADR 0021); they are empty when the rule has none.
+pub const HEADERS: [&str; 10] = [
     "takeoff_id",
     "element_id",
     "classification",
@@ -21,11 +31,14 @@ pub const HEADERS: [&str; 8] = [
     "measurement_id",
     "rule_id",
     "computed_at",
+    "rule_code",
+    "rule_note",
 ];
 
 /// One export row as text cells, in [`HEADERS`] order. `quantity` is the shortest decimal
 /// that round-trips the `f64`, so spreadsheets read it back as a number.
-pub fn row_cells(q: &QuantityRecord) -> [String; 8] {
+pub fn row_cells(row: &ExportRow) -> [String; 10] {
+    let q = &row.quantity;
     [
         q.takeoff_id.clone(),
         q.element_id.clone(),
@@ -35,11 +48,13 @@ pub fn row_cells(q: &QuantityRecord) -> [String; 8] {
         q.measurement_id.clone(),
         q.rule_id.clone(),
         q.computed_at.to_string(),
+        row.rule_code.clone().unwrap_or_default(),
+        row.rule_note.clone().unwrap_or_default(),
     ]
 }
 
 /// [`to_csv`] as bytes, for the export route.
-pub fn csv_bytes(rows: &[QuantityRecord]) -> Vec<u8> {
+pub fn csv_bytes(rows: &[ExportRow]) -> Vec<u8> {
     to_csv(rows).into_bytes()
 }
 
@@ -48,11 +63,11 @@ pub fn csv_bytes(rows: &[QuantityRecord]) -> Vec<u8> {
 /// Text cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with a
 /// single quote, so spreadsheet apps do not run them as formulas (CSV injection). Element ids
 /// and classifications come from the model, so they are not trusted.
-pub fn to_csv(rows: &[QuantityRecord]) -> String {
+pub fn to_csv(rows: &[ExportRow]) -> String {
     let mut out = String::new();
     push_line(&mut out, HEADERS.iter().map(|h| (*h).to_owned()));
-    for q in rows {
-        push_line(&mut out, row_cells(q).into_iter());
+    for row in rows {
+        push_line(&mut out, row_cells(row).into_iter());
     }
     out
 }
@@ -91,6 +106,14 @@ fn csv_field(raw: &str) -> String {
 mod tests {
     use super::*;
 
+    fn row(element: &str, quantity: f64) -> ExportRow {
+        ExportRow {
+            quantity: rec(element, quantity),
+            rule_code: None,
+            rule_note: None,
+        }
+    }
+
     fn rec(element: &str, quantity: f64) -> QuantityRecord {
         QuantityRecord {
             id: "q1".into(),
@@ -106,12 +129,29 @@ mod tests {
     }
 
     #[test]
+    fn rule_code_and_note_are_written_and_quoted() {
+        let with_rule = ExportRow {
+            quantity: rec("wall-001", 2.0),
+            rule_code: Some("C25/30, slab".into()),
+            rule_note: Some("=HYPERLINK(\"x\")".into()),
+        };
+        let csv = to_csv(&[with_rule]);
+        let line = csv.lines().nth(1).expect("one data row");
+        // The code is quoted for its comma. The note starts with `=`, so it is guarded with a
+        // leading apostrophe inside the quotes, and its own quotes are doubled (RFC 4180).
+        assert!(
+            line.ends_with(",\"C25/30, slab\",\"'=HYPERLINK(\"\"x\"\")\""),
+            "got {line}"
+        );
+    }
+
+    #[test]
     fn header_and_row_layout() {
-        let csv = to_csv(&[rec("wall-001", 42.5)]);
+        let csv = to_csv(&[row("wall-001", 42.5)]);
         assert_eq!(
             csv,
-            "takeoff_id,element_id,classification,quantity,unit,measurement_id,rule_id,computed_at\r\n\
-             t1,wall-001,wall,42.5,m2,m1,r1,1700000000\r\n"
+            "takeoff_id,element_id,classification,quantity,unit,measurement_id,rule_id,computed_at,rule_code,rule_note\r\n\
+             t1,wall-001,wall,42.5,m2,m1,r1,1700000000,,\r\n"
         );
     }
 
@@ -122,7 +162,7 @@ mod tests {
 
     #[test]
     fn quotes_commas_and_line_breaks() {
-        let csv = to_csv(&[rec("a,\"b\"\nc", 1.0)]);
+        let csv = to_csv(&[row("a,\"b\"\nc", 1.0)]);
         assert!(csv.contains("\"a,\"\"b\"\"\nc\""));
     }
 
@@ -130,7 +170,7 @@ mod tests {
     fn guards_formula_prefixes() {
         for prefix in ["=SUM(A1)", "+1", "-2", "@cmd", "\tx", "\rx"] {
             // None of these prefixes holds a comma or quote, so the guarded field is `'<prefix>`.
-            let csv = to_csv(&[rec(prefix, 1.0)]);
+            let csv = to_csv(&[row(prefix, 1.0)]);
             assert!(
                 csv.contains(&format!("'{prefix}")),
                 "not guarded: {prefix:?}"
@@ -140,6 +180,6 @@ mod tests {
 
     #[test]
     fn plain_text_is_not_guarded() {
-        assert!(to_csv(&[rec("wall-001", 1.0)]).contains("t1,wall-001,"));
+        assert!(to_csv(&[row("wall-001", 1.0)]).contains("t1,wall-001,"));
     }
 }

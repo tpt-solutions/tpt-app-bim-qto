@@ -94,3 +94,34 @@ describe("problems", () => {
     expect(setProblems(violations).map((v) => v.message)).toEqual(["required", "malformed"]);
   });
 });
+
+describe("optional code and note (ADR 0020)", () => {
+  it("sends code and note only when they carry text", () => {
+    const doc = toDocument({
+      name: "Walls",
+      standard: "Custom",
+      rules: [
+        { target: "paint", category: "wall", waste: "0.1", code: "  M20 ", note: "" },
+        { target: "paint", category: "ceiling", waste: "0.05", code: "", note: "  Two coats " },
+      ],
+    });
+    expect(doc.rules[0]).toEqual({ target: "paint", category: "wall", waste: 0.1, code: "M20" });
+    expect(doc.rules[1]).toEqual({ target: "paint", category: "ceiling", waste: 0.05, note: "Two coats" });
+  });
+
+  it("keeps code and note through a load and save, so the builder never drops them", () => {
+    const original = {
+      name: "Walls",
+      standard: "Custom",
+      rules: [{ target: "paint", category: "wall", waste: 0.1, code: "M20", note: "Two coats" }],
+    };
+    const state = fromDocument(original);
+    expect(state.rules[0].code).toBe("M20");
+    expect(toDocument(state)).toEqual(original);
+  });
+
+  it("a rule without the optional fields still round-trips without them", () => {
+    const original = { name: "x", standard: "Custom", rules: [{ target: "paint", category: "w", waste: 0.1 }] };
+    expect(toDocument(fromDocument(original))).toEqual(original);
+  });
+});

@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Narrowed by ADR 0019: S3 is optional. Without `TPT_S3_ENDPOINT`, files are stored on local disk.
+
 ## Context
 Neutral models, PDFs and exports live in S3-compatible storage, never on local disk (spec §8). The usual AWS SDK pulls in a large tree, and the tree has licences this project has to check. The request-signing part is small.
 

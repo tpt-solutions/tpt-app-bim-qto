@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Narrowed by ADR 0019: this applies to Postgres deployments (`TPT_DATABASE_URL` set). The default is local single-user mode, which has one fixed tenant.
+
 ## Context
 Spec §16 has the open question of how to isolate tenants: separate databases or Row-Level Security. Spec §16 recommends RLS in one database.
 

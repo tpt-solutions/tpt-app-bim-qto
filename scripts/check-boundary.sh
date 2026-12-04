@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 # "generate" does not.
 pattern='(^|[^A-Za-z])(price|prices|pricing|rate|rates|currency|currencies|cost|costs|amount|amounts|money|vat|gst)([^A-Za-z]|$)'
 
-files=$(find crates apps \( -name target -o -name node_modules \) -prune -o \
+files=$(find crates apps \( -name target -o -name node_modules -o -name dist \) -prune -o \
     \( -name '*.rs' -o -name '*.sql' -o -name '*.js' -o -name '*.ts' \) -type f -print)
 if [ -z "$files" ]; then
     echo "ERROR: no source files found under crates/ and apps/" >&2

@@ -238,6 +238,22 @@ export function RuleBuilder(props) {
         value: () => String(item().waste),
         oninput: (e) => patch(i, { waste: e.currentTarget.value }),
       }),
+      h("input", {
+        type: "text",
+        "aria-label": `Your code for rule ${i + 1}`,
+        placeholder: "your code, e.g. C25/30",
+        maxlength: 50,
+        value: () => item().code ?? "",
+        oninput: (e) => patch(i, { code: e.currentTarget.value }),
+      }),
+      h("input", {
+        type: "text",
+        "aria-label": `Note for rule ${i + 1}`,
+        placeholder: "why this waste (optional)",
+        maxlength: 500,
+        value: () => item().note ?? "",
+        oninput: (e) => patch(i, { note: e.currentTarget.value }),
+      }),
       h(
         "button",
         {

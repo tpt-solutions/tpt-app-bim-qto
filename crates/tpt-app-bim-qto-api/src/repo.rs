@@ -93,6 +93,8 @@ pub struct MeasurementRecord {
     pub value: f64,
     pub unit: String,
     pub rule_id: String,
+    /// Position in the rule set's `rules` of the rule the engine applied; `None` for the engine default.
+    pub rule_index: Option<usize>,
     /// Unix seconds.
     pub measured_at: i64,
 }
@@ -815,6 +817,7 @@ impl Repo for InMemoryRepo {
                 value: row.quantity,
                 unit: row.unit.to_owned(),
                 rule_id: row.rule_id.clone(),
+                rule_index: row.rule_index,
                 measured_at: now,
             });
             audits.push(AuditRecord {
@@ -1032,6 +1035,7 @@ mod tests {
             quantity: 2.5,
             unit: "m3",
             rule_id: "r-1".into(),
+            rule_index: None,
         };
         let stored = repo
             .insert_quantities("t1", &t.id, std::slice::from_ref(&row), "u1")
@@ -1080,6 +1084,7 @@ mod tests {
             quantity: 1.0,
             unit: "m3",
             rule_id: "r-1".into(),
+            rule_index: None,
         };
         let bad = Measurement {
             quantity: f64::NAN,

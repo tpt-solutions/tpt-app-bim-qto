@@ -100,7 +100,8 @@ export function App(props) {
             "nav",
             { "aria-label": "Main" },
             h("a", { href: `#${pathFor("projects")}` }, "Projects"),
-            h("button", { type: "button", class: "link", onclick: signOut }, "Sign out"),
+            // Local mode has no session to end, so the button is not shown (ADR 0019).
+            () => !props.auth.isLocal() && h("button", { type: "button", class: "link", onclick: signOut }, "Sign out"),
           ),
       ),
     ),

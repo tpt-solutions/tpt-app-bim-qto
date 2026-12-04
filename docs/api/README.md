@@ -220,13 +220,30 @@ Response `200`:
 
 Both takeoffs must be `completed`, or the response is `409 takeoff_not_completed`.
 
+### `POST /api/v1/projects/:pid/takeoffs/:tid/export`
+
+Body: `{"format":"csv"}` or `{"format":"xlsx"}`. Only a completed takeoff can be exported (409 otherwise). Returns `201` with `{"format","key","url","expires_in"}`. The file is written to the export bucket.
+
+Columns, in order:
+
+| Column | Meaning |
+|---|---|
+| `takeoff_id`, `element_id`, `classification` | Which takeoff, element and classification |
+| `quantity`, `unit` | Net value in the SI base unit named by `unit` (no waste) |
+| `measurement_id`, `rule_id`, `computed_at` | Provenance: the stored measurement, the rule set, and Unix seconds |
+| `rule_code` | The user's own code from the rule that produced the quantity (ADR 0020, 0021). Empty when the rule has none, or when no rule matched and the engine's default waste applied |
+| `rule_note` | The note on that rule, under the same conditions as `rule_code` |
+
+There is no money, rate or currency column (spec §1). Text cells that start with `=`, `+`, `-`, `@`, tab or carriage return are guarded with a leading apostrophe, so spreadsheets do not run them as formulas.
+
+The `url` is a relative link, `/api/v1/local-files/<bucket>/<key>`, in local mode (ADR 0019). It is served to the local user only and does not expire. With S3 configured it is a signed URL valid for `expires_in` seconds (900).
+
 ## Not yet implemented
 
 These spec §7 routes have no handler yet. They appear here so the contract is visible.
 
 | Route | Blocked on |
 |---|---|
-| `POST /api/v1/projects/:pid/takeoffs/:tid/export` | `tpt-c-csv` / `tpt-c-xlsx` wiring (Phase 4) |
 | `POST /api/v1/projects/:pid/2d-takeoffs` | S3 upload and PDF/DXF parsing (Phase 4) |
 | `GET /api/v1/projects/:pid/2d-takeoffs/:tid` | Phase 4 |
 | `POST /api/v1/projects/:pid/2d-takeoffs/:tid/measurements` | Phase 4 |

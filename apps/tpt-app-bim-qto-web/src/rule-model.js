@@ -10,7 +10,8 @@
 /**
  * A rule as the builder edits it. `waste` stays text while the user types, so a half-typed
  * number is not lost; it is converted in `toDocument`.
- * @typedef {{ target: string, category: string, waste: string | number }} EditableRule
+ * `code` and `note` are optional (ADR 0020). They are sent only when they carry text.
+ * @typedef {{ target: string, category: string, waste: string | number, code?: string, note?: string }} EditableRule
  */
 
 /** @param {string} [target] */
@@ -71,11 +72,15 @@ export function toDocument({ name, standard, rules }) {
   return {
     name,
     standard,
-    rules: rules.map((r) => ({
-      target: r.target,
-      category: r.category,
-      waste: wasteValue(r.waste),
-    })),
+    rules: rules.map((r) => {
+      /** @type {RuleDocument['rules'][number]} */
+      const out = { target: r.target, category: r.category, waste: wasteValue(r.waste) };
+      const code = (r.code ?? "").trim();
+      const note = (r.note ?? "").trim();
+      if (code !== "") out.code = code;
+      if (note !== "") out.note = note;
+      return out;
+    }),
   };
 }
 
@@ -124,7 +129,13 @@ export function fromDocument(doc) {
   return {
     name: doc.name,
     standard: doc.standard,
-    rules: doc.rules.map((r) => ({ target: r.target, category: r.category, waste: String(r.waste) })),
+    rules: doc.rules.map((r) => ({
+      target: r.target,
+      category: r.category,
+      waste: String(r.waste),
+      code: r.code ?? "",
+      note: r.note ?? "",
+    })),
   };
 }
 

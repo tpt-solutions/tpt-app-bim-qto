@@ -10,22 +10,40 @@ import { render } from "solid-js/web";
 import h from "solid-js/h";
 import { createApi } from "./api.js";
 import { useToken } from "./takeoff-api.js";
-import { createAuth } from "./auth.js";
+import { createAuth, isLocalAuth } from "./auth.js";
 import { App } from "./app.js";
 import { loadValidator } from "./validator.js";
 import "./styles.css";
 
-const auth = createAuth();
-const api = createApi({
-  getToken: auth.getToken,
-  onUnauthorized: () => auth.signOut(),
+/**
+ * Ask the server how it authenticates, before the first render, so the route guard never shows
+ * the login screen in local mode. Any failure (timeout, no server, a non-JSON reply from a dev
+ * server) means token sign-in, which is the safe default.
+ * @returns {Promise<boolean>}
+ */
+async function detectLocalMode() {
+  try {
+    const res = await fetch("/health", { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return false;
+    return isLocalAuth(await res.json());
+  } catch {
+    return false;
+  }
+}
+
+detectLocalMode().then((localMode) => {
+  const auth = createAuth(undefined, { localMode });
+  const api = createApi({
+    getToken: auth.getToken,
+    onUnauthorized: () => auth.signOut(),
+  });
+
+  // The takeoff client reads the same token and signs out on a 401, as the other API calls do.
+  useToken(auth.getToken, auth.signOut);
+
+  const [validator, setValidator] = createSignal(null);
+
+  render(() => h(App, { api, auth, validator }), document.getElementById("app"));
+
+  loadValidator().then(setValidator);
 });
-
-// The takeoff client reads the same token and signs out on a 401, as the other API calls do.
-useToken(auth.getToken, auth.signOut);
-
-const [validator, setValidator] = createSignal(null);
-
-render(() => h(App, { api, auth, validator }), document.getElementById("app"));
-
-loadValidator().then(setValidator);

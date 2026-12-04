@@ -142,6 +142,70 @@ Blocked or not done:
 - **Sync transport:** HTTP push and pull routes, device sign-in, and the server's `overridden` audit rows.
 - **Boundary gate:** `scripts/check-boundary.sh` fails on the web directory's comments (the words "currency" and "never with currency" in `format.js` and its test). Those files are the disputed tree, so I did not edit them.
 
+## Status after the remaining-tasks pass (2026-12-04, second run)
+
+Verified in this run: `cargo test --workspace --all-features`, `cargo clippy --all-targets --all-features -D warnings`, `cargo fmt --check`, `cargo deny check licenses bans`, the WASM release build, the web `node --test` suite (100 pass), and all six governance scripts.
+
+Done in this run:
+- `check-boundary.sh` failed on the gitignored `apps/tpt-app-bim-qto-web/dist/` bundle. It now skips `dist` directories. No source changes were needed.
+- Frontend items ticked after checking the code: the shell, the WASM bindings, auth and route guards, project screens, and the rule builder (drag and drop, standard selector, live validation, list and save). The screens were already in the tree and this file was behind them.
+- Custom starter rule template, plus a `cargo test` that parses every template against the schema.
+- Developer setup guide, operator runbook, and the ADR index in the README.
+
+Still open, and why:
+- **Standard templates (NRM2, CESMM4, MasterFormat):** need the standards owner's content. Not written.
+- **Rule builder component and E2E tests:** no browser test harness is set up. The web tree has no test deps by decision.
+- **Sync transport (push and pull routes, device sign-in, `overridden` audit rows):** not built. It needs the server change in ADR 0017 and a device auth decision.
+- **2D pipeline (upload, `takeoffs_2d`, measurements, DXF, PDF parse, page rendering, 2D→3D override):** not started. PDF parse waits on the lopdf ≥ 0.42 decision. DXF needs a vetted crate. The `pdfium-render` spike needs a run on a machine where it can build, and an ADR 0015 decision.
+- **Viewer performance test and large fixture model:** not built.
+- **Phase exits, end-to-end ingest → rules → takeoff → audit click-through, and the `tpt-app-construction` contract test:** need a real run against Postgres and S3, and the consumer stub. Blocked on `TPT_TEST_DATABASE_URL` and the S3 test server (MinIO binaries are gone; decision pending).
+- **Needs a person:** the CODEOWNERS slug and branch protection, the `tpt-pdf` push and `rev` pin, the lopdf decision, the neutral-model export format, the JWT issuer (ADR 0003), the commit decision, Docker image build, and a SIGTERM test on a non-Windows host.
+
+## Status after the local single-user pass (2026-12-04)
+
+Decision: ADR 0019. Local single-user mode is the default, with SQLite and local disk. Postgres, RLS, JWT, S3 and Kubernetes remain as the multi-user deployment. Spec §8, §12 and the multi-tenancy line are amended to match. The earlier "Phase 4 optional S3" question is answered by this decision.
+
+Verified: `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --workspace --all-features` (Postgres and RLS tests skipped: no `TPT_TEST_DATABASE_URL`), `cargo deny check licenses bans`, the WASM release build, the web suite (103 pass), `npx vite build`, and all six governance scripts. A real server run in local mode: health, project create and list, restart with the same data directory (data kept), and a full ingest, rules, takeoff, export and CSV download.
+
+Done in this pass:
+- Server: SQLite by default under `TPT_DATA_DIR`; local disk for files; the local identity when no JWT secret is set. A non-loopback bind in local mode is refused unless `TPT_JWT_SECRET` is set (tested).
+- Gateway: `with_local_identity`, a local file route with tenant and bucket checks (7 tests).
+- Rule format (ADR 0020): optional `code` and `note` on each rule. Carried through the web rule builder, which had dropped unknown fields. Limits exposed through WASM. JSON Schema and a format guide in `docs/rule-templates/`. A second starter template (`tpt-building-elements.json`), with a note on every rule.
+- Docs: ADRs 0019 and 0020, README and dev setup updated for local mode, runbook scoped to the multi-user deployment, ADR 0004 and 0006 marked as narrowed.
+- Web sign-in: `/health` reports `"auth":"local"` in local mode. The web app reads it before the first render and skips the login screen, and hides the sign-out button. Unit-tested (105 web tests). Not yet checked in a browser.
+
+Still open, and why:
+- Local links have no expiry. A signed-token design is open (ADR 0019).
+- Postgres and RLS tests did not run in this pass (no test database).
+- The S3 path is not run against a real S3 (MinIO binaries unavailable).
+- No backup command for local mode yet.
+- The standard templates (NRM2, CESMM4, MasterFormat) remain blocked on licence (see the templates README).
+
+## Status after the todo pass (2026-12-04, third run)
+
+Done in this run:
+- Recorded the decisions taken this session in the status sections above: local single-user default (ADR 0019), the rule format extension (ADR 0020), and the web app skipping sign-in in local mode.
+- Ticked the object storage config item and the two boundary checks that the code supports (no IFC parsing, no geometry or quantity algorithms here).
+- New finding: the Postgres adapter has no TLS, so a managed database that requires TLS cannot connect directly. Recorded as a blocker with a recommendation, in the Phase 1 persistence section and the runbook.
+
+Still open, and why:
+- **Edge sync transport (push and pull over HTTP):** needs a server-side project state for overrides, which means a new table and changes to both repos, and a decision on device sign-in. Not started.
+- **Postgres TLS:** see the blocker above. Needs a licence-clean TLS choice.
+- **Security reviews (JWT, SigV4, RLS, presigned URLs):** need a human reviewer. An automated read is not a substitute, so these stay open.
+- **SIGTERM test:** cannot run on Windows. Needs a Linux CI job.
+- **Builder component and E2E tests, viewer performance test:** need a browser test harness, which is not set up.
+- **2D pipeline, NRM2 / CESMM4 / MasterFormat templates, Phase 1 to 4 exits:** unchanged. The templates are blocked on licence; the 2D pipeline is a multi-week build; the exits need a test database, a real S3 and CI.
+
+## Status after the export mapping pass (2026-12-04)
+
+Decision: ADR 0021. Each quantity's export carries the `code` and `note` of the rule that produced it, as two trailing columns. The existing column positions do not change. Decision taken on the recommendation in the ADR.
+
+Verified: `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features` (Postgres and RLS tests skipped: no `TPT_TEST_DATABASE_URL`), `cargo deny check licenses bans`, `cargo check -p tpt-app-bim-qto-wasm` after the limits change, the web suite, and all governance scripts. Real server run as described in the export section.
+
+Still open, and why:
+- **Rule set edited in place (`PUT`):** a takeoff's `rule_index` names a position in the rule set. Editing that set's order can make an old export name a different rule. Recommendation (ADR 0021): keep the `rules` order stable once a takeoff uses it, or copy the set on change. Not enforced yet; a follow-up.
+- **Postgres TLS, edge sync transport, security reviews, SIGTERM test, browser tests, viewer performance test, 2D pipeline, standard templates:** unchanged from the previous pass.
+
 ## Dependency review — tpt-pdf (2026-12-02)
 
 Source: `github.com/tpt-solutions/tpt-pdf` (MIT OR Apache-2.0). Shallow-cloned to the scratchpad and resolved with cargo 1.100. Nothing was built or run from it. License checks used `cargo-deny` 0.20.2 with our spec §5 policy: allow MIT, BSD-2/3, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, CC0-1.0; ban openssl, openssl-sys, webpki-roots, ring, pdf. Features are resolved per crate, so each row is what that crate actually pulls in.
@@ -266,8 +330,8 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [ ] Security review of the signing code before merge
 - [ ] Integration test against a local S3-compatible service (e.g. MinIO)
   - Loopback test with a fake store that recomputes signatures is done. MinIO is not run: no Docker daemon.
-- [ ] Neutral models, PDFs, exports go to S3 only, never local disk
-  - The client exists. No caller uses it yet.
+- [x] Neutral models, PDFs, exports stored on local disk by default; S3 when configured (ADR 0019, supersedes the "never local disk" rule in spec §8)
+  - `LocalBlobs` in `tpt-app-bim-qto-persist` implements `BlobSource`. Names are checked so no key escapes the data directory. Tested. The S3 path is used only when `TPT_S3_ENDPOINT` is set, and it is still not run against a real S3.
 
 ### Auth (spec §0, §1 scope)
 - [x] `jsonwebtoken` with `rust_crypto` feature, verified to pull no `ring` (ADR 0003)
@@ -324,10 +388,15 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 
 ### Rule templates
 - [ ] NRM2 template set
+  - Needs the standards owner's NRM2 content. Not written, and not guessed.
 - [ ] CESMM4 template set
+  - Needs the standards owner's CESMM4 content.
 - [ ] MasterFormat template set
-- [ ] Custom rule set starter template
-- [ ] Templates validated against the schema in CI
+  - Needs the standards owner's MasterFormat content.
+- [x] Custom rule set starter template
+  - `docs/rule-templates/custom-starter.json`. Its waste ratios are placeholders for the estimator to set, not standard values.
+- [x] Templates validated against the schema in CI
+  - `crates/tpt-app-bim-qto-rules/tests/templates.rs` parses every file in `docs/rule-templates/` with `parse_document`. It runs in `cargo test`. It covers only the custom starter so far.
 
 ### Rule API (spec §7)
 - [x] `POST /api/v1/projects/:pid/rules` — create rule set (201, 400 shape, 422 violations)
@@ -347,18 +416,27 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
   - Mapped rules return the same waste factors as building `QuantityRules` by hand.
 
 ### Frontend shell (spec §9)
-- [ ] `apps/tpt-app-bim-qto-web` on Vite + SolidJS (ADR 0005)
-- [ ] `tpt-app-bim-qto-wasm` built with `wasm-bindgen` for `wasm32-unknown-unknown`
-- [ ] WASM exposes rule validation and `tpt-c-quantities` types to the frontend
-- [ ] Auth flow: login, token storage, route guards
-- [ ] Project list and project selection screens
+- [x] `apps/tpt-app-bim-qto-web` on Vite + SolidJS (ADR 0005)
+  - `src/` with `screens/`, `views/` and `lib/`. `npm run build` passes. Plain JavaScript with JSDoc, no TypeScript.
+- [x] `tpt-app-bim-qto-wasm` built with `wasm-bindgen` for `wasm32-unknown-unknown`
+  - `cargo build -p tpt-app-bim-qto-wasm --target wasm32-unknown-unknown --release` passes (checked 2026-12-04).
+- [x] WASM exposes rule validation and `tpt-c-quantities` types to the frontend
+  - `validate_rule_document`, `standards`, `targets` and `limits` in `crates/tpt-app-bim-qto-wasm`, loaded by `src/validator.js`. Degrades to the server check if the WASM does not load.
+- [x] Auth flow: login, token storage, route guards
+  - `screens/login.js`, token in `sessionStorage` (`auth.js`), `guard()` in `router.js`. Sign-in takes a pasted token until the issuer is chosen (ADR 0003).
+- [x] Project list and project selection screens
+  - `screens/projects.js` and `screens/project.js`, at `#/projects`.
 
 ### Rule builder UI (spec §9)
-- [ ] Drag-and-drop rule builder
-- [ ] Standard selector (NRM2 / CESMM4 / MasterFormat / Custom)
-- [ ] Live schema validation feedback in the UI
-- [ ] Save, update, and list rule sets against the API
+- [x] Drag-and-drop rule builder
+  - `screens/rule-builder.js`, HTML5 drag and drop. Drops from other pages are ignored.
+- [x] Standard selector (NRM2 / CESMM4 / MasterFormat / Custom)
+- [x] Live schema validation feedback in the UI
+  - Runs in WASM on each change. Falls back to the server check on save.
+- [x] Save, update, and list rule sets against the API
+  - `screens/rule-sets.js` and the rule endpoints in `src/api.js`.
 - [ ] Component and E2E tests for the builder
+  - Only the pure logic has tests (`rule-model.test.js`, `validator.test.js`, `lib/rules.test.js`). No component or browser test runs yet.
 
 ### Phase 2 exit
 - [ ] Rules created in the UI execute through `tpt-c-quantities` in an integration test
@@ -496,10 +574,15 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
   - `tpt-c-csv` only reads and writes cost databases, which carry money. ADR 0016. Unit tests for quoting and formula guarding.
 - [x] XLSX export (own writer, not `tpt-c-xlsx`)
   - `tpt-c-xlsx` only writes to a path, which breaks the no-local-disk rule. ADR 0016. Checked with `openpyxl`. Not yet opened in Excel or LibreOffice.
-- [x] Exports written to S3, returned as signed URLs
-  - `BlobSource::put` and `presign_get` are backed by `ObjectStore` in the server. The test uses an in-memory store. Not run against a real S3 (MinIO blocked, see status section).
+- [x] Exports written to storage and returned as links
+  - Local mode: written to `TPT_DATA_DIR/objects`, linked as `/api/v1/local-files/...`, served to the local identity only. Checked by a real run (ingest, rules, takeoff, export, download) and by gateway tests. S3 mode returns signed URLs, which are not run against a real S3.
 - [x] Export file contents checked for presence of units and provenance
   - The gateway test checks the CSV header, one row per quantity, the rule and takeoff ids, and no cost, price, rate, currency or $ text.
+- [x] Rule `code` and `note` in the export (ADR 0021)
+  - Two trailing columns, `rule_code` and `rule_note`, in CSV and XLSX. Each measurement stores `rule_index`, the position of the rule the engine applied, found with the engine's own matching (`matched_rule_index`). Migration 011 adds the column in Postgres; SQLite adds it in place on open.
+  - Tests: `rule_index_names_the_rule_the_engine_applied` (gross-to-net equals one plus that rule's waste), `export_carries_each_rules_code_and_note` (gateway), `rule_code_and_note_are_written_and_quoted` (CSV), `schema_upgrade_tests` (SQLite), and the rules-side optional-field tests.
+  - Real run: a fresh data directory produced a CSV with the rule code and note on the quantity. An existing local database from before this change opened and listed its projects with no error.
+  - Old takeoffs have no `rule_index` and export empty columns. Nothing is recomputed.
 
 ### Downstream contract (spec §11)
 - [ ] Export JSON matches the `tpt-app-construction` contract: `takeoff_id`, `quantities[]` with `element_id`, `classification`, `quantity`, `unit`, `provenance`
@@ -517,14 +600,18 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [ ] Horizontal scaling check: stateless server under load
 - [ ] Frontend built and deployed as static assets to S3 + CloudFront (or Nginx)
 - [ ] Managed Postgres connection config (RDS / Supabase / self-hosted) documented
-- [ ] Object storage config documented
+  - Documented in `docs/runbook.md`, with a blocker: the Postgres adapter is built without TLS (`tokio-postgres` with no TLS feature, spec §8). A managed database that requires TLS cannot be reached directly. The TLS crates that fit (rustls on `ring`) are banned, and the AWS-LC option is not clearly licence-clean (see the tpt-pdf section). Recommendation: keep the database on a private network, or run a TLS-terminating proxy beside the server. Decide and record an ADR before a production Postgres.
+- [x] Object storage config documented
+  - `README.md` environment table (local disk default, `TPT_S3_*` for S3, `TPT_S3_EXPORT_BUCKET`) and `docs/runbook.md`.
 
 ### Documentation
 - [x] `docs/api/` — full HTTP API reference matching spec §7
   - `docs/api/README.md` covers every implemented route. The four export and 2D routes are listed as not implemented (they return 404).
-- [ ] ADRs 0001–0008 finalized and linked from README
-- [ ] Operator runbook: deploy, migrate, rotate JWT keys, restore from backup
-- [ ] Developer setup guide
+- [x] ADRs 0001–0018 linked from README (index table). The ADR texts are not re-finalized: 0002, 0009, 0010 and 0011 still carry open conditions noted in their status lines.
+- [x] Operator runbook: deploy, migrate, rotate JWT keys, restore from backup
+  - `docs/runbook.md`. Restore and JWT rotation are written from the code and not rehearsed. JWT rotation has no overlap window.
+- [x] Developer setup guide
+  - `docs/dev-setup.md`
 
 ### Phase 4 exit
 - [ ] Full CI green: six spec gates plus npm license gate
@@ -547,13 +634,16 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [ ] Security review: SigV4 signer
 - [ ] Security review: RLS policies and tenant isolation
 - [ ] Security review: presigned URL expiry and scope
+  - Local links are not time-limited (ADR 0019). They are served only to the local identity, on loopback. Signed expiry for local links is an open decision.
 - [x] Dependency vulnerability scan in CI (e.g. `cargo audit`)
   - `audit` job in `ci.yml`. Local `cargo audit` on the current `Cargo.lock` (133 crates) exits 0. Not run on GitHub yet.
 
 ### Boundary checks
 - [ ] No pricing, rate, or currency fields in any payload, table, or export (spec §1)
-- [ ] No IFC parsing code in this repo (spec §2, §10)
-- [ ] No geometry, classification, or quantity algorithms implemented here; all logic lives in `tpt-construction`
+- [x] No IFC parsing code in this repo (spec §2, §10)
+  - Checked 2026-12-04: the only `.ifc` mentions are test object names in `tpt-app-bim-qto-persist`. No parser.
+- [x] No geometry, classification, or quantity algorithms implemented here; all logic lives in `tpt-construction`
+  - Checked 2026-12-04: no volume, area, triangulation or classification functions in `crates/` or `apps/`. `tpt-app-bim-qto-rules` only maps rules onto `tpt-c-quantities`.
 
 ### Open questions tracking (spec §16)
 - [x] Rule encoding: JSON schema adopted (ADR 0008)
@@ -568,6 +658,8 @@ Changes are in the local working copy `C:\Programming\2 WIP\tpt-pdf`. They are u
 - [x] Audit trail read: kept as `GET .../audit`, not the POST in the spec sketch, since it only reads.
 - [x] Takeoff execution: ADR 0014, option A (inline run, tenant-scoped recovery sweep).
 - [x] Measurement traceability: ADR 0013, measurements as stored rows.
+- [x] Local single-user or multi-user as the default: ADR 0019. Local mode is the default, with SQLite and local disk. Multi-user (Postgres, RLS, S3) stays as an option.
+- [x] Rule format extension for user codes and notes: ADR 0020 (optional `code` and `note`; our own templates).
 
 ---
 

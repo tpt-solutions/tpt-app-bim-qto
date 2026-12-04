@@ -58,13 +58,15 @@ pub struct Gateway<R, B> {
     repo: Arc<R>,
     blobs: Arc<B>,
     export_bucket: Option<String>,
+    /// Identity used when no JWT validator is configured (local single-user mode, ADR 0019).
+    local_identity: Option<Identity>,
 }
 
 /// How long an export download URL stays valid (15 minutes).
 pub const EXPORT_URL_TTL_SECS: u64 = 15 * 60;
 
 /// Renders quantities to the bytes of one export format.
-type RenderFn = fn(&[QuantityRecord]) -> Vec<u8>;
+type RenderFn = fn(&[export::ExportRow]) -> Vec<u8>;
 
 /// The caller, from a verified token.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,9 +89,15 @@ enum Route<'a> {
     TakeoffAudit { project: &'a str, takeoff: &'a str },
     TakeoffCompare { project: &'a str, takeoff: &'a str },
     TakeoffExport { project: &'a str, takeoff: &'a str },
+    LocalFile { bucket: &'a str, key: &'a str },
 }
 
 fn match_route(path: &str) -> Option<Route<'_>> {
+    // Local files carry a key with slashes, so they are matched before the segment match.
+    if let Some(rest) = path.strip_prefix("/api/v1/local-files/") {
+        let (bucket, key) = rest.split_once('/')?;
+        return Some(Route::LocalFile { bucket, key });
+    }
     let segs: Vec<&str> = path.split('/').collect();
     Some(match segs.as_slice() {
         ["", "health"] => Route::Health,
@@ -117,12 +125,26 @@ fn match_route(path: &str) -> Option<Route<'_>> {
 }
 
 impl<R: Repo, B: BlobSource> Gateway<R, B> {
+    /// Run in local single-user mode (ADR 0019): with no JWT validator, requests act as
+    /// `identity` instead of failing closed. Ignored when a validator is configured.
+    #[must_use]
+    pub fn with_local_identity(mut self, identity: Identity) -> Self {
+        self.local_identity = Some(identity);
+        self
+    }
+
+    /// True when requests act as the local identity: no JWT validator, and one is set.
+    fn local_mode(&self) -> bool {
+        self.validator.is_none() && self.local_identity.is_some()
+    }
+
     pub fn new(validator: Option<Validator>, repo: R, blobs: B) -> Self {
         Self {
             validator,
             repo: Arc::new(repo),
             blobs: Arc::new(blobs),
             export_bucket: None,
+            local_identity: None,
         }
     }
 
@@ -146,7 +168,13 @@ impl<R: Repo, B: BlobSource> Gateway<R, B> {
         };
         let m = &parts.method;
         match route {
-            Route::Health if *m == Method::GET => json(StatusCode::OK, health_body()),
+            Route::Health if *m == Method::GET => {
+                json(StatusCode::OK, health_body(self.local_mode()))
+            }
+            Route::LocalFile { bucket, key } if *m == Method::GET => {
+                self.serve_local_file(&parts, bucket, key, now).await
+            }
+            Route::LocalFile { .. } => method_not_allowed("GET"),
             Route::Health => method_not_allowed("GET"),
 
             Route::Me if *m == Method::GET => match self.authenticate(&parts, now) {
@@ -273,7 +301,11 @@ impl<R: Repo, B: BlobSource> Gateway<R, B> {
                 "a valid bearer token is required",
             )
         };
-        let validator = self.validator.as_ref().ok_or_else(&unauthorized)?;
+        // No validator means no JWT is configured. Local mode then acts as the local identity;
+        // without one, protected routes fail closed.
+        let Some(validator) = self.validator.as_ref() else {
+            return self.local_identity.clone().ok_or_else(&unauthorized);
+        };
         let token = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -285,6 +317,40 @@ impl<R: Repo, B: BlobSource> Gateway<R, B> {
             sub: claims.sub,
             tenant_id: claims.tenant_id,
         })
+    }
+
+    /// Serve an export file from the local blob store (ADR 0019). Only the caller's own
+    /// export keys in the export bucket are served.
+    async fn serve_local_file(
+        &self,
+        parts: &Parts,
+        bucket: &str,
+        key: &str,
+        now: u64,
+    ) -> Response<Full<Bytes>> {
+        let id = match self.authenticate(parts, now) {
+            Ok(id) => id,
+            Err(res) => return res,
+        };
+        let owned = key.starts_with(&format!("exports/{}/", id.tenant_id));
+        if self.export_bucket.as_deref() != Some(bucket) || !owned {
+            return error(StatusCode::NOT_FOUND, "not_found", "no such file");
+        }
+        match self.blobs.fetch(bucket, key).await {
+            Ok(bytes) => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, content_type_for(key))
+                .body(Full::new(bytes))
+                .unwrap_or_else(|_| {
+                    error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "response failed",
+                    )
+                }),
+            Err(BlobError::NotFound) => error(StatusCode::NOT_FOUND, "not_found", "no such file"),
+            Err(e) => blob_store_error(&e),
+        }
     }
 
     /// `404` unless the project exists and belongs to the caller's tenant.
@@ -664,6 +730,62 @@ impl<R: Repo, B: BlobSource> Gateway<R, B> {
     /// Export a completed takeoff's quantities as CSV or XLSX. The file is written to the
     /// export bucket and a time-limited GET URL is returned. Nothing touches local disk (spec §1,
     /// §7). Only the quantity, unit and provenance columns are written: no money (spec §1).
+    /// Pair each quantity with the code and note of the rule that produced it (ADR 0021).
+    /// Every quantity of one takeoff came from one rule set, so that set is read once.
+    async fn export_rows(
+        &self,
+        tenant: &str,
+        project: &str,
+        takeoff: &str,
+        quantities: Vec<QuantityRecord>,
+    ) -> Result<Vec<export::ExportRow>, Response<Full<Bytes>>> {
+        let Some(first) = quantities.first() else {
+            return Ok(Vec::new());
+        };
+        let rule_set_id = first.rule_id.clone();
+        let rule_set = match self.repo.get_rule_set(tenant, project, &rule_set_id).await {
+            Ok(Some(r)) => r,
+            Ok(None) => {
+                return Err(error(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    "rule set not found",
+                ))
+            }
+            Err(e) => return Err(repo_error(&e)),
+        };
+        let set = match rules::parse(&rule_set.rules_json) {
+            Ok(set) => set,
+            Err(_) => {
+                return Err(error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "stored rule set could not be read",
+                ))
+            }
+        };
+        let measurements = match self.repo.list_measurements(tenant, takeoff).await {
+            Ok(m) => m,
+            Err(e) => return Err(repo_error(&e)),
+        };
+        let index_of: BTreeMap<&str, Option<usize>> = measurements
+            .iter()
+            .map(|m| (m.id.as_str(), m.rule_index))
+            .collect();
+        Ok(quantities
+            .iter()
+            .map(|q| {
+                let index = index_of.get(q.measurement_id.as_str()).copied().flatten();
+                let rule = index.and_then(|i| set.rules.get(i));
+                export::ExportRow {
+                    quantity: q.clone(),
+                    rule_code: rule.and_then(|r| r.code.clone()),
+                    rule_note: rule.and_then(|r| r.note.clone()),
+                }
+            })
+            .collect())
+    }
+
     async fn export_takeoff(
         &self,
         id: &Identity,
@@ -717,9 +839,13 @@ impl<R: Repo, B: BlobSource> Gateway<R, B> {
                 "only a completed takeoff can be exported",
             );
         }
-        let rows = match self.repo.list_quantities(tenant, takeoff).await {
+        let quantities = match self.repo.list_quantities(tenant, takeoff).await {
             Ok(rows) => rows,
             Err(e) => return repo_error(&e),
+        };
+        let rows = match self.export_rows(tenant, project, takeoff, quantities).await {
+            Ok(rows) => rows,
+            Err(res) => return res,
         };
         let key = export_key(tenant, project, takeoff, ext, now);
         if let Err(e) = self
@@ -1198,9 +1324,15 @@ pub fn error_body(code: &str, message: &str) -> String {
     to_json(&outer)
 }
 
-fn health_body() -> String {
+/// `auth` tells clients whether they must sign in: `local` means requests act as the local
+/// identity with no token (ADR 0019); `token` means a bearer token is required.
+fn health_body(local: bool) -> String {
     let mut body = BTreeMap::new();
     body.insert("status".to_owned(), "ok".to_owned());
+    body.insert(
+        "auth".to_owned(),
+        if local { "local" } else { "token" }.to_owned(),
+    );
     to_json(&body)
 }
 
@@ -1209,6 +1341,15 @@ fn to_json<T: nanojson::Serialize>(value: &T) -> String {
     nanojson::stringify(value).unwrap_or_else(|_| {
         r#"{"error":{"code":"internal","message":"serialization failed"}}"#.to_owned()
     })
+}
+
+/// Content type for an export file, from its extension.
+fn content_type_for(key: &str) -> &'static str {
+    match key.rsplit('.').next() {
+        Some("csv") => "text/csv; charset=utf-8",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _ => "application/octet-stream",
+    }
 }
 
 fn json(status: StatusCode, body: String) -> Response<Full<Bytes>> {
@@ -1292,7 +1433,26 @@ mod tests {
         let g = gw(InMemoryRepo::new(), NoBlobs);
         let (status, body) = text(g.handle(req(Method::GET, "/health", None, ""), 0).await).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, r#"{"status":"ok"}"#);
+        assert_eq!(body, r#"{"auth":"token","status":"ok"}"#);
+    }
+
+    #[tokio::test]
+    async fn health_reports_local_mode_only_without_a_validator() {
+        let local =
+            Gateway::new(None, InMemoryRepo::new(), NoBlobs).with_local_identity(Identity {
+                sub: "local".to_owned(),
+                tenant_id: "local".to_owned(),
+            });
+        let (_, body) = text(local.handle(req(Method::GET, "/health", None, ""), 0).await).await;
+        assert_eq!(body, r#"{"auth":"local","status":"ok"}"#);
+
+        let (_, body) = text(
+            gw(InMemoryRepo::new(), NoBlobs)
+                .handle(req(Method::GET, "/health", None, ""), 0)
+                .await,
+        )
+        .await;
+        assert_eq!(body, r#"{"auth":"token","status":"ok"}"#);
     }
 
     #[tokio::test]
@@ -2029,6 +2189,87 @@ mod tests {
 
     /// Phase 4 path (spec section 17) through the gateway: ingest, rules, takeoff, export.
     #[tokio::test]
+    async fn export_carries_each_rules_code_and_note() {
+        let objects = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
+        let exports = Exports {
+            model: valid_model(),
+            objects: objects.clone(),
+        };
+        let g = gw(InMemoryRepo::new(), exports).with_export_bucket("exports");
+        let (pid, mid, _) = seed(&g, "t1").await;
+        let t = token("t1");
+        // A rule set whose wall rule carries the user's own code and note (ADR 0020, ADR 0021).
+        let doc = r#"{"name":"Walls","standard":"Custom","rules":[{"target":"concrete","category":"wall","waste":0.12,"code":"C25/30","note":"Pour loss"}]}"#;
+        let (s, r) = text(
+            g.handle(
+                req(
+                    Method::POST,
+                    &format!("/api/v1/projects/{pid}/rules"),
+                    Some(&t),
+                    doc,
+                ),
+                NOW,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        let rid = string_field(&r, "id");
+        let (status, body) = takeoff(&g, "t1", &pid, &mid, &rid).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let tid = string_field(&body, "id");
+        let (status, body) = text(
+            g.handle(
+                req(
+                    Method::POST,
+                    &format!("/api/v1/projects/{pid}/takeoffs/{tid}/export"),
+                    Some(&t),
+                    r#"{"format":"csv"}"#,
+                ),
+                NOW,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let key = string_field(&body, "key");
+        let stored = objects
+            .lock()
+            .expect("lock")
+            .get(&format!("exports/{key}"))
+            .cloned()
+            .expect("csv object stored");
+        let csv = String::from_utf8(stored.to_vec()).expect("utf8");
+
+        // Fields in this export contain no commas, so a plain split reads each column.
+        let mut lines = csv.lines();
+        let header: Vec<&str> = lines.next().expect("header").split(',').collect();
+        let code_col = header
+            .iter()
+            .position(|h| *h == "rule_code")
+            .expect("rule_code column");
+        let note_col = header
+            .iter()
+            .position(|h| *h == "rule_note")
+            .expect("rule_note column");
+        let mut with_rule = 0;
+        for line in lines {
+            let cells: Vec<&str> = line.split(',').collect();
+            if cells[code_col] == "C25/30" {
+                assert_eq!(cells[note_col], "Pour loss", "{line}");
+                with_rule += 1;
+            } else {
+                assert_eq!(cells[code_col], "", "no rule, so no code: {line}");
+                assert_eq!(cells[note_col], "", "no rule, so no note: {line}");
+            }
+        }
+        assert!(
+            with_rule > 0,
+            "the wall rule must match a concrete quantity: {csv}"
+        );
+    }
+
+    #[tokio::test]
     async fn export_after_takeoff_writes_csv_and_xlsx_to_the_bucket() {
         let objects = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
         let exports = Exports {
@@ -2471,5 +2712,213 @@ mod tests {
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, _) = text(get(compare_path(&t1, Some(&t2)), "t2").await).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "other tenant must not compare");
+    }
+}
+
+#[cfg(test)]
+mod local_mode_tests {
+    //! Local single-user mode (ADR 0019): the local identity, token priority, and the
+    //! local file route's tenant and bucket checks.
+    use super::blobs::NoBlobs;
+    use super::repo::InMemoryRepo;
+    use super::*;
+    use http_body_util::BodyExt;
+    use std::collections::HashMap;
+
+    const NOW: u64 = 1_000;
+
+    fn local_identity() -> Identity {
+        Identity {
+            sub: "local".to_owned(),
+            tenant_id: "local".to_owned(),
+        }
+    }
+
+    /// In-memory objects keyed by (bucket, key).
+    #[derive(Default)]
+    struct Objects(HashMap<(String, String), Bytes>);
+
+    impl BlobSource for Objects {
+        async fn fetch(&self, bucket: &str, key: &str) -> Result<Bytes, BlobError> {
+            self.0
+                .get(&(bucket.to_owned(), key.to_owned()))
+                .cloned()
+                .ok_or(BlobError::NotFound)
+        }
+    }
+
+    fn with_objects() -> Objects {
+        let mut objects = Objects::default();
+        objects.0.insert(
+            ("exports".into(), "exports/local/p1/a.csv".into()),
+            Bytes::from_static(b"element,quantity\n"),
+        );
+        objects.0.insert(
+            ("exports".into(), "exports/other/p1/b.csv".into()),
+            Bytes::from_static(b"secret\n"),
+        );
+        objects
+    }
+
+    fn req(method: Method, path: &str, auth: Option<&str>, body: &str) -> Request<Bytes> {
+        let mut b = Request::builder().method(method).uri(path);
+        if let Some(t) = auth {
+            b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        b.body(Bytes::from(body.to_owned())).expect("request")
+    }
+
+    async fn status_and_body(res: Response<Full<Bytes>>) -> (StatusCode, Bytes) {
+        let status = res.status();
+        let bytes = res
+            .into_body()
+            .collect()
+            .await
+            .expect("infallible")
+            .to_bytes();
+        (status, bytes)
+    }
+
+    #[tokio::test]
+    async fn local_identity_serves_requests_without_a_token() {
+        let g =
+            Gateway::new(None, InMemoryRepo::new(), NoBlobs).with_local_identity(local_identity());
+        let res = g
+            .handle(
+                req(
+                    Method::POST,
+                    "/api/v1/projects",
+                    None,
+                    r#"{"name":"Site A"}"#,
+                ),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn without_a_validator_or_local_identity_routes_fail_closed() {
+        let g = Gateway::new(None, InMemoryRepo::new(), NoBlobs);
+        let res = g
+            .handle(
+                req(Method::POST, "/api/v1/projects", None, r#"{"name":"x"}"#),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_configured_validator_takes_priority_over_the_local_identity() {
+        let validator = Validator::new(b"test-secret-not-for-production").with_issuer("idp");
+        let g = Gateway::new(Some(validator), InMemoryRepo::new(), NoBlobs)
+            .with_local_identity(local_identity());
+        let res = g
+            .handle(
+                req(Method::POST, "/api/v1/projects", None, r#"{"name":"x"}"#),
+                NOW,
+            )
+            .await;
+        assert_eq!(
+            res.status(),
+            StatusCode::UNAUTHORIZED,
+            "no token, so no access"
+        );
+    }
+
+    #[tokio::test]
+    async fn local_file_route_serves_the_callers_own_export_with_its_type() {
+        let g = Gateway::new(None, InMemoryRepo::new(), with_objects())
+            .with_local_identity(local_identity())
+            .with_export_bucket("exports");
+        let res = g
+            .handle(
+                req(
+                    Method::GET,
+                    "/api/v1/local-files/exports/exports/local/p1/a.csv",
+                    None,
+                    "",
+                ),
+                NOW,
+            )
+            .await;
+        let content_type = res.headers().get(header::CONTENT_TYPE).cloned();
+        let (status, body) = status_and_body(res).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(&body[..], b"element,quantity\n");
+        assert_eq!(content_type.unwrap(), "text/csv; charset=utf-8");
+    }
+
+    #[tokio::test]
+    async fn local_file_route_never_serves_another_tenants_export() {
+        let g = Gateway::new(None, InMemoryRepo::new(), with_objects())
+            .with_local_identity(local_identity())
+            .with_export_bucket("exports");
+        let res = g
+            .handle(
+                req(
+                    Method::GET,
+                    "/api/v1/local-files/exports/exports/other/p1/b.csv",
+                    None,
+                    "",
+                ),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn local_file_route_only_serves_the_export_bucket() {
+        let g = Gateway::new(None, InMemoryRepo::new(), with_objects())
+            .with_local_identity(local_identity())
+            .with_export_bucket("exports");
+        let res = g
+            .handle(
+                req(
+                    Method::GET,
+                    "/api/v1/local-files/models/exports/local/p1/a.csv",
+                    None,
+                    "",
+                ),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn local_file_route_needs_the_local_identity_and_a_get() {
+        let g =
+            Gateway::new(None, InMemoryRepo::new(), with_objects()).with_export_bucket("exports");
+        let res = g
+            .handle(
+                req(
+                    Method::GET,
+                    "/api/v1/local-files/exports/exports/local/p1/a.csv",
+                    None,
+                    "",
+                ),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+        let g = Gateway::new(None, InMemoryRepo::new(), with_objects())
+            .with_local_identity(local_identity())
+            .with_export_bucket("exports");
+        let res = g
+            .handle(
+                req(
+                    Method::POST,
+                    "/api/v1/local-files/exports/exports/local/p1/a.csv",
+                    None,
+                    "",
+                ),
+                NOW,
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 }

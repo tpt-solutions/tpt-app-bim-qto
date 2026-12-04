@@ -6,7 +6,7 @@ The frontend holds no validation logic of its own. The bindings run the same Rus
 
 ## Status
 
-Work in progress. The four functions below are implemented. The rule builder UI is tracked in [todo.md](../../todo.md).
+The four functions below are implemented. The rule builder in [`apps/tpt-app-bim-qto-web`](../../apps/tpt-app-bim-qto-web/) loads them through `src/validator.js`. The loader expects the wasm-pack output at `src/wasm/`, which the repo's build does not produce yet, so the app runs without live validation until that step is added (see [todo.md](../../todo.md)).
 
 ## Exported functions
 

@@ -9,6 +9,10 @@
 //! - `TPT_JWT_AUDIENCE` — optional. Required `aud` value.
 //! - `TPT_DATABASE_URL` — `postgres://user:pass@host:port/db`. Connect as a role that does not own
 //!   the tables and is not a superuser, or RLS does not apply. Unset means data routes return 503.
+//! - `TPT_DATA_DIR` — local single-user mode (ADR 0019), the default when `TPT_DATABASE_URL` is
+//!   unset. Data is SQLite at `<dir>/tpt.sqlite`, and files are on local disk under `<dir>/objects`.
+//!   Default `./data`. Local mode runs as one fixed identity with no token, so it may bind only
+//!   to a loopback address unless `TPT_JWT_SECRET` is set.
 //! - `TPT_STORE` — set to `memory` for a development store in process memory (lost on restart).
 //!   Takes precedence over `TPT_DATABASE_URL`.
 //! - `TPT_S3_ENDPOINT`, `TPT_S3_REGION`, `TPT_S3_ACCESS_KEY`, `TPT_S3_SECRET_KEY` — object store
@@ -22,6 +26,8 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,12 +44,14 @@ use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
 use tpt_app_bim_qto_api::blobs::{BlobError, BlobSource};
 use tpt_app_bim_qto_api::ingest::MAX_NEUTRAL_MODEL_BYTES;
-use tpt_app_bim_qto_api::repo::{InMemoryRepo, Repo, UnavailableRepo};
-use tpt_app_bim_qto_api::{Gateway, MAX_JSON_BODY_BYTES};
+use tpt_app_bim_qto_api::repo::{InMemoryRepo, Repo};
+use tpt_app_bim_qto_api::{Gateway, Identity, MAX_JSON_BODY_BYTES};
 use tpt_app_bim_qto_auth::Validator;
+use tpt_app_bim_qto_persist::local_blobs::LocalBlobs;
 use tpt_app_bim_qto_persist::object_store::{ObjectStore, ObjectStoreConfig, StoreError};
 use tpt_app_bim_qto_persist::postgres::PgRepo;
 use tpt_app_bim_qto_persist::sigv4::Credentials;
+use tpt_app_bim_qto_persist::sqlite::SqliteRepo;
 
 const DEFAULT_BIND: &str = "127.0.0.1:8080";
 const DEFAULT_DB_POOL_SIZE: usize = 8;
@@ -81,19 +89,37 @@ async fn main() -> std::process::ExitCode {
     );
 
     let validator = build_validator();
-    let blobs = build_blobs();
-    if std::env::var("TPT_STORE").as_deref() == Ok("memory") {
+    let memory = std::env::var("TPT_STORE").as_deref() == Ok("memory");
+    let database_url = std::env::var("TPT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.is_empty());
+    // Local single-user mode (ADR 0019): no Postgres configured, or the memory store.
+    let local = memory || database_url.is_none();
+    if let Err(why) = local_bind_check(&bind, validator.is_some(), local) {
+        log("error", "refusing to start", &[("reason", why)]);
+        return std::process::ExitCode::FAILURE;
+    }
+    let blobs = build_blobs(local);
+    if memory {
         log(
             "warn",
             "TPT_STORE=memory: data is kept in process memory and lost on restart; development only",
             &[],
         );
-        run(InMemoryRepo::new(), listener, grace, validator, blobs).await;
-    } else if let Ok(url) = std::env::var("TPT_DATABASE_URL") {
+        run(
+            InMemoryRepo::new(),
+            listener,
+            grace,
+            validator,
+            blobs,
+            local,
+        )
+        .await;
+    } else if let Some(url) = database_url {
         match PgRepo::connect(&url, DEFAULT_DB_POOL_SIZE) {
             Ok(repo) => {
                 log("info", "postgres pool configured", &[]);
-                run(repo, listener, grace, validator, blobs).await;
+                run(repo, listener, grace, validator, blobs, false).await;
             }
             Err(e) => {
                 // Secrets are not logged: the URL is never printed, only the reason.
@@ -106,12 +132,35 @@ async fn main() -> std::process::ExitCode {
             }
         }
     } else {
-        log(
-            "warn",
-            "no database configured (TPT_DATABASE_URL); data routes will return 503",
-            &[],
-        );
-        run(UnavailableRepo, listener, grace, validator, blobs).await;
+        // Local single-user mode: SQLite under the data directory (ADR 0019).
+        let dir = data_dir();
+        let path = dir.join("tpt.sqlite");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log(
+                "error",
+                "data directory could not be created",
+                &[("err", &e.to_string())],
+            );
+            return std::process::ExitCode::FAILURE;
+        }
+        match SqliteRepo::open(&path) {
+            Ok(repo) => {
+                log(
+                    "info",
+                    "local mode: sqlite store",
+                    &[("path", &path.display().to_string())],
+                );
+                run(repo, listener, grace, validator, blobs, true).await;
+            }
+            Err(e) => {
+                log(
+                    "error",
+                    "sqlite store could not be opened",
+                    &[("err", &e.to_string())],
+                );
+                return std::process::ExitCode::FAILURE;
+            }
+        }
     }
     log("info", "stopped", &[]);
     std::process::ExitCode::SUCCESS
@@ -123,10 +172,22 @@ async fn run<R: Repo + 'static>(
     grace: Duration,
     validator: Option<Validator>,
     blobs: Blobs,
+    local: bool,
 ) {
+    // Local-disk blobs need a default export bucket; S3 needs TPT_S3_EXPORT_BUCKET set.
+    let local_files = matches!(blobs, Blobs::Local(_));
     let gateway = Gateway::new(validator, repo, blobs);
+    let gateway = if local {
+        gateway.with_local_identity(Identity {
+            sub: "local".to_owned(),
+            tenant_id: "local".to_owned(),
+        })
+    } else {
+        gateway
+    };
     let gateway = match std::env::var("TPT_S3_EXPORT_BUCKET") {
         Ok(bucket) if !bucket.is_empty() => gateway.with_export_bucket(bucket),
+        _ if local_files => gateway.with_export_bucket("exports"),
         _ => gateway,
     };
     let gateway = Arc::new(gateway);
@@ -218,6 +279,7 @@ where
 /// Object store for neutral models. `Off` when no store is configured.
 enum Blobs {
     S3(ObjectStore),
+    Local(LocalBlobs),
     Off,
 }
 
@@ -225,6 +287,7 @@ impl BlobSource for Blobs {
     async fn fetch(&self, bucket: &str, key: &str) -> Result<Bytes, BlobError> {
         match self {
             Blobs::Off => Err(BlobError::NotConfigured),
+            Blobs::Local(store) => store.fetch(bucket, key).await,
             Blobs::S3(store) => store
                 .get(bucket, key, MAX_NEUTRAL_MODEL_BYTES)
                 .await
@@ -240,6 +303,7 @@ impl BlobSource for Blobs {
     async fn put(&self, bucket: &str, key: &str, body: Bytes) -> Result<(), BlobError> {
         match self {
             Blobs::Off => Err(BlobError::NotConfigured),
+            Blobs::Local(store) => store.put(bucket, key, body).await,
             Blobs::S3(store) => store
                 .put(bucket, key, body)
                 .await
@@ -256,6 +320,7 @@ impl BlobSource for Blobs {
     ) -> Result<String, BlobError> {
         match self {
             Blobs::Off => Err(BlobError::NotConfigured),
+            Blobs::Local(store) => store.presign_get(bucket, key, expires_secs, now),
             Blobs::S3(store) => store
                 .presigned_get_url(bucket, key, expires_secs, now)
                 .map_err(|_| BlobError::Failed("object store request failed".to_owned())),
@@ -263,13 +328,46 @@ impl BlobSource for Blobs {
     }
 }
 
-fn build_blobs() -> Blobs {
+/// The data directory for local mode: `TPT_DATA_DIR`, or `./data`.
+fn data_dir() -> PathBuf {
+    std::env::var("TPT_DATA_DIR")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| PathBuf::from("data"), PathBuf::from)
+}
+
+/// Local mode runs without a token, so it may listen only on loopback unless a JWT secret is
+/// set (ADR 0019). An address that does not parse as a socket address counts as non-loopback.
+fn local_bind_check(bind: &str, jwt_configured: bool, local: bool) -> Result<(), &'static str> {
+    if !local || jwt_configured {
+        return Ok(());
+    }
+    let loopback = bind
+        .parse::<SocketAddr>()
+        .is_ok_and(|addr| addr.ip().is_loopback());
+    if loopback {
+        Ok(())
+    } else {
+        Err("local mode without TPT_JWT_SECRET may bind only to a loopback address (ADR 0019)")
+    }
+}
+
+fn build_blobs(local: bool) -> Blobs {
     let vars = (
         std::env::var("TPT_S3_ENDPOINT"),
         std::env::var("TPT_S3_ACCESS_KEY"),
         std::env::var("TPT_S3_SECRET_KEY"),
     );
     let (Ok(endpoint), Ok(access), Ok(secret)) = vars else {
+        if local {
+            let root = data_dir().join("objects");
+            log(
+                "info",
+                "local mode: files on local disk",
+                &[("path", &root.display().to_string())],
+            );
+            return Blobs::Local(LocalBlobs::new(root));
+        }
         log(
             "warn",
             "object store not configured; model ingestion will return 503",
@@ -309,7 +407,7 @@ fn build_validator() -> Option<Validator> {
     let Ok(secret) = std::env::var("TPT_JWT_SECRET") else {
         log(
             "warn",
-            "TPT_JWT_SECRET not set; protected routes will return 401",
+            "TPT_JWT_SECRET not set; no bearer tokens are accepted. Local mode (no TPT_DATABASE_URL) acts as the local identity; otherwise protected routes return 401",
             &[],
         );
         return None;
@@ -380,5 +478,28 @@ fn log(level: &str, msg: &str, fields: &[(&str, &str)]) {
     match nanojson::stringify(&line) {
         Ok(s) => println!("{s}"),
         Err(_) => println!(r#"{{"level":"error","msg":"log serialization failed"}}"#),
+    }
+}
+
+#[cfg(test)]
+mod local_mode_tests {
+    use super::local_bind_check;
+
+    #[test]
+    fn local_mode_binds_only_to_loopback_without_a_secret() {
+        assert!(local_bind_check("127.0.0.1:8080", false, true).is_ok());
+        assert!(local_bind_check("[::1]:8080", false, true).is_ok());
+        assert!(local_bind_check("0.0.0.0:8080", false, true).is_err());
+        assert!(local_bind_check("192.168.1.5:8080", false, true).is_err());
+        assert!(
+            local_bind_check("localhost:8080", false, true).is_err(),
+            "not parsed, so refused"
+        );
+    }
+
+    #[test]
+    fn a_jwt_secret_or_multi_user_mode_lifts_the_loopback_rule() {
+        assert!(local_bind_check("0.0.0.0:8080", true, true).is_ok());
+        assert!(local_bind_check("0.0.0.0:8080", false, false).is_ok());
     }
 }

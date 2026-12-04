@@ -277,6 +277,7 @@ async fn takeoffs_and_quantities_are_tenant_scoped() {
         quantity: 2.5,
         unit: "m3",
         rule_id: rs.id.clone(),
+        rule_index: None,
     };
     assert!(matches!(
         repo.insert_quantities(TENANT_B, &takeoff.id, std::slice::from_ref(&row), "u2")

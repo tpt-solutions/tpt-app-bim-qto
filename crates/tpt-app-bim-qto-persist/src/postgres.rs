@@ -608,11 +608,12 @@ impl Repo for PgRepo {
                     let mut failure: Option<RepoError> = None;
                     for row in rows {
                         // The engine's result is stored first (ADR 0013); the quantity points at it.
+                        let rule_index = row.rule_index.map(|i| i as i32);
                         let measured = tx
                             .query_one(
                                 "INSERT INTO measurements \
-                                 (id, tenant_id, takeoff_id, element_id, classification, value, unit, rule_id) \
-                                 VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7) \
+                                 (id, tenant_id, takeoff_id, element_id, classification, value, unit, rule_id, rule_index) \
+                                 VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8) \
                                  RETURNING id::text AS id",
                                 &[
                                     &tenant,
@@ -622,6 +623,7 @@ impl Repo for PgRepo {
                                     &row.quantity,
                                     &row.unit,
                                     &row.rule_id,
+                                    &rule_index,
                                 ],
                             )
                             .await;
@@ -758,7 +760,7 @@ impl Repo for PgRepo {
         in_tenant!(self, tenant, |tx| {
             let rows = tx
                 .query(
-                    "SELECT id::text AS id, takeoff_id::text AS takeoff_id, element_id, classification, value, unit, rule_id, \
+                    "SELECT id::text AS id, takeoff_id::text AS takeoff_id, element_id, classification, value, unit, rule_id, rule_index, \
                      (EXTRACT(EPOCH FROM measured_at))::bigint AS measured_at \
                      FROM measurements WHERE takeoff_id = $1::text::uuid AND tenant_id = $2::text::uuid \
                      ORDER BY element_id, id",
@@ -780,6 +782,7 @@ fn measurement_from_row(row: &Row) -> MeasurementRecord {
         value: row.get("value"),
         unit: row.get("unit"),
         rule_id: row.get("rule_id"),
+        rule_index: row.get::<_, Option<i32>>("rule_index").map(|i| i as usize),
         measured_at: row.get("measured_at"),
     }
 }

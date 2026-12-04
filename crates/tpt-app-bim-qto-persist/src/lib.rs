@@ -11,6 +11,7 @@
 //!   checked by `scripts/check-migrations.sh`.
 
 pub mod edge_sync;
+pub mod local_blobs;
 pub mod object_store;
 pub mod postgres;
 pub mod sigv4;

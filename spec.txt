@@ -285,7 +285,7 @@ CREATE TABLE measurements_2d (
 SQLite (edge)
 Same schema, local to field device. Sync via CRDT deltas when online.
 File Storage
-Neutral models, PDFs, and exports live in S3-compatible object storage. Never local disk.
+Neutral models, PDFs, and exports live in local disk storage by default (under TPT_DATA_DIR). S3-compatible object storage is used when TPT_S3_ENDPOINT is set. See ADR 0019.
 9. Frontend
 Framework: SolidJS (MIT) or vanilla TS with custom reactive primitives
 Build: Vite (MIT)
@@ -341,7 +341,7 @@ tpt-app-construction ingests this JSON, matches classifications to cost items, a
 12. Deployment
 Backend: Docker image, stateless, horizontally scalable. Kubernetes Deployment + Service + ConfigMap + Secret.
 Frontend: static assets on S3 + CloudFront (or Nginx).
-Database: managed PostgreSQL (RDS, Supabase, or self-hosted).
+Database: SQLite by default (local single-user mode, ADR 0019). Managed PostgreSQL (RDS, Supabase, or self-hosted) when TPT_DATABASE_URL is set, for multi-user deployments.
 Object storage: S3-compatible.
 13. CI Pipeline
 Identical to tpt-app-bim. Same six gates:
@@ -391,7 +391,7 @@ Every new dep has its license manually verified on crates.io
 PDF parsing: lopdf is MIT but may not handle all PDF variants. Fallback: pdfium-render (MIT) or external tool (Poppler via FFI).
 Measurement standards: How do we encode NRM2/CESMM4 rules? JSON schema? Custom DSL? (Recommendation: JSON schema for flexibility, validated against standard definitions.)
 2D takeoff: Should 2D measurements feed back into the 3D model (e.g., "this wall is 45m2, not 42m2 as the model says")? (Recommendation: yes, with audit trail showing override.)
-Multi-tenancy: Row-level security in Postgres, not separate databases.
+Multi-tenancy: Row-level security in Postgres, not separate databases. Applies to Postgres deployments. Local single-user mode (SQLite) has one fixed tenant (ADR 0019).
 17. Next Steps
 Create tpt-app-bim-qto repo with the layout above.
 Commit deny.toml and the CI workflow before any Rust code.

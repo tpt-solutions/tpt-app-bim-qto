@@ -6,8 +6,7 @@
 //! uncompressed. That keeps the writer free of a DEFLATE dependency, which the licence policy
 //! restricts (see docs/deps.md). Files are larger than compressed ones; the export is small.
 
-use crate::export::{row_cells, HEADERS};
-use crate::repo::QuantityRecord;
+use crate::export::{row_cells, ExportRow, HEADERS};
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#;
@@ -24,11 +23,11 @@ const WORKBOOK_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#;
 
-/// Column letters for the fixed eight-column layout in [`HEADERS`].
-const COLUMNS: [char; 8] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+/// Column letters for the fixed ten-column layout in [`HEADERS`].
+const COLUMNS: [char; 10] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 
 /// Build a `.xlsx` workbook holding `rows` under the shared export headers.
-pub fn to_xlsx(rows: &[QuantityRecord]) -> Vec<u8> {
+pub fn to_xlsx(rows: &[ExportRow]) -> Vec<u8> {
     let parts: [(&str, Vec<u8>); 6] = [
         ("[Content_Types].xml", CONTENT_TYPES.as_bytes().to_vec()),
         ("_rels/.rels", ROOT_RELS.as_bytes().to_vec()),
@@ -43,7 +42,7 @@ pub fn to_xlsx(rows: &[QuantityRecord]) -> Vec<u8> {
     zip_stored(&parts)
 }
 
-fn sheet_xml(rows: &[QuantityRecord]) -> String {
+fn sheet_xml(rows: &[ExportRow]) -> String {
     let mut out = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
     );
@@ -52,10 +51,11 @@ fn sheet_xml(rows: &[QuantityRecord]) -> String {
         push_text(&mut out, *col, 1, header);
     }
     out.push_str("</row>");
-    for (i, q) in rows.iter().enumerate() {
+    for (i, row) in rows.iter().enumerate() {
         let r = i + 2;
         out.push_str(&format!(r#"<row r="{r}">"#));
-        let cells = row_cells(q);
+        let q = &row.quantity;
+        let cells = row_cells(row);
         // Column 4 (quantity) is numeric; every other column is text. The quantity is written
         // as a number directly, so it is never parsed back from text.
         for (idx, (col, text)) in COLUMNS.iter().zip(cells.iter()).enumerate() {

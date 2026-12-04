@@ -30,6 +30,10 @@ use tpt_c_quantities::QuantityRules;
 pub const MAX_RULES: usize = 500;
 /// Longest category text, in characters, after trimming.
 pub const MAX_CATEGORY_CHARS: usize = 100;
+/// Longest user code text, in characters, after trimming. Codes are opaque; see [`Rule::code`].
+pub const MAX_CODE_CHARS: usize = 50;
+/// Longest note text, in characters, after trimming.
+pub const MAX_NOTE_CHARS: usize = 500;
 
 /// The measurement standard a set follows. Names match the `rule_sets.standard` CHECK constraint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +135,13 @@ pub struct Rule {
     pub category: String,
     /// Ratio in `0.0..=1.0`.
     pub waste: f64,
+    /// Optional code from the user's own licensed standard (for example a NRM2 or MasterFormat
+    /// number). Opaque text: this crate never checks it against any standard's code list, so no
+    /// third-party codes ship with the app. Trimmed, non-empty, at most [`MAX_CODE_CHARS`].
+    pub code: Option<String>,
+    /// Optional plain-language reason for the waste ratio. Trimmed, non-empty,
+    /// at most [`MAX_NOTE_CHARS`].
+    pub note: Option<String>,
 }
 
 /// A validated rule set.
@@ -183,6 +194,8 @@ struct RawRule {
     target: String,
     category: String,
     waste: f64,
+    code: Option<String>,
+    note: Option<String>,
 }
 
 impl From<&RuleSet> for RawRuleSet {
@@ -196,6 +209,8 @@ impl From<&RuleSet> for RawRuleSet {
                     target: r.target.as_str().to_owned(),
                     category: r.category.clone(),
                     waste: r.waste,
+                    code: r.code.clone(),
+                    note: r.note.clone(),
                 })
                 .collect(),
         }
@@ -249,6 +264,15 @@ impl Serialize for RawRule {
         self.category.serialize(ser)?;
         ser.member("waste")?;
         self.waste.serialize(ser)?;
+        // Optional fields are written only when set, so a minimal rule stays minimal.
+        if let Some(code) = &self.code {
+            ser.member("code")?;
+            code.serialize(ser)?;
+        }
+        if let Some(note) = &self.note {
+            ser.member("note")?;
+            note.serialize(ser)?;
+        }
         ser.object_end()
     }
 }
@@ -256,12 +280,15 @@ impl Serialize for RawRule {
 impl<'src> Deserialize<'src> for RawRule {
     fn deserialize<'buf>(parser: &mut Parser<'src, 'buf>) -> Result<Self, ParseError> {
         let (mut target, mut category, mut waste) = (None, None, None);
+        let (mut code, mut note) = (None, None);
         parser.object_begin()?;
         while let Some(key) = parser.member()? {
             match key {
                 "target" => target = Some(String::deserialize(parser)?),
                 "category" => category = Some(String::deserialize(parser)?),
                 "waste" => waste = Some(f64::deserialize(parser)?),
+                "code" => code = Some(String::deserialize(parser)?),
+                "note" => note = Some(String::deserialize(parser)?),
                 _ => return Err(parser.unknown_field()),
             }
         }
@@ -270,6 +297,8 @@ impl<'src> Deserialize<'src> for RawRule {
             target: target.ok_or_else(|| parser.unknown_field())?,
             category: category.ok_or_else(|| parser.unknown_field())?,
             waste: waste.ok_or_else(|| parser.unknown_field())?,
+            code,
+            note,
         })
     }
 }
@@ -402,11 +431,17 @@ pub fn to_quantity_rules(set: &RuleSet) -> QuantityRules {
 /// Uses the same case-insensitive substring match and first-match order as the engine.
 /// A convenience for checks; the engine itself uses [`to_quantity_rules`].
 pub fn waste_for(set: &RuleSet, target: Target, category: &str) -> Option<f64> {
+    matched_rule_index(set, target, category).map(|i| set.rules[i].waste)
+}
+
+/// Position in `set.rules` of the first rule the engine would use for `target` on `category`,
+/// or `None`. The same matching as [`waste_for`], returning the position so callers can read
+/// the rule's other fields (its `code` and `note`).
+pub fn matched_rule_index(set: &RuleSet, target: Target, category: &str) -> Option<usize> {
     let cat = category.to_lowercase();
     set.rules
         .iter()
-        .find(|r| r.target == target && cat.contains(&r.category.to_lowercase()))
-        .map(|r| r.waste)
+        .position(|r| r.target == target && cat.contains(&r.category.to_lowercase()))
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +519,39 @@ fn validate_raw(raw: &RawRuleSet, name: Option<&str>) -> Result<RuleSet, RuleErr
             );
         }
 
+        // Optional text: when present it must carry something after trimming. An empty
+        // value is refused, so a rule has one canonical form (leave the field out instead).
+        let code = match &r.code {
+            None => None,
+            Some(text) if text.trim().is_empty() => {
+                push(at("code"), "must not be empty; leave the field out instead");
+                None
+            }
+            Some(text) if text.trim().chars().count() > MAX_CODE_CHARS => {
+                push(
+                    at("code"),
+                    &format!("must be at most {MAX_CODE_CHARS} characters"),
+                );
+                None
+            }
+            Some(text) => Some(text.trim().to_owned()),
+        };
+        let note = match &r.note {
+            None => None,
+            Some(text) if text.trim().is_empty() => {
+                push(at("note"), "must not be empty; leave the field out instead");
+                None
+            }
+            Some(text) if text.trim().chars().count() > MAX_NOTE_CHARS => {
+                push(
+                    at("note"),
+                    &format!("must be at most {MAX_NOTE_CHARS} characters"),
+                );
+                None
+            }
+            Some(text) => Some(text.trim().to_owned()),
+        };
+
         if let (Some(t), true) = (target, category_ok) {
             if !seen.insert((t, category.to_lowercase())) {
                 push(
@@ -496,6 +564,8 @@ fn validate_raw(raw: &RawRuleSet, name: Option<&str>) -> Result<RuleSet, RuleErr
                     target: t,
                     category: category.to_owned(),
                     waste: r.waste,
+                    code,
+                    note,
                 });
             }
         }
@@ -544,8 +614,67 @@ mod tests {
         assert!(matches!(parse(extra), Err(RuleError::Malformed(_))));
         let missing = r#"{"standard":"NRM2"}"#;
         assert!(matches!(parse(missing), Err(RuleError::Malformed(_))));
-        let extra_rule = set(r#"{"target":"paint","category":"x","waste":0.1,"note":"y"}"#);
+        let extra_rule = set(r#"{"target":"paint","category":"x","waste":0.1,"colour":"y"}"#);
         assert!(matches!(parse(&extra_rule), Err(RuleError::Malformed(_))));
+    }
+
+    #[test]
+    fn code_and_note_are_optional_and_round_trip() {
+        let minimal = set(r#"{"target":"paint","category":"x","waste":0.1}"#);
+        let parsed = parse(&minimal).expect("valid without optional fields");
+        assert_eq!(
+            (parsed.rules[0].code.clone(), parsed.rules[0].note.clone()),
+            (None, None)
+        );
+        assert!(
+            !to_json(&parsed).contains("code"),
+            "unset fields are not written"
+        );
+
+        let full = set(
+            r#"{"target":"concrete","category":"slab","waste":0.05,"code":" C25/30 ","note":" Pour loss "}"#,
+        );
+        let parsed = parse(&full).expect("valid with optional fields");
+        assert_eq!(parsed.rules[0].code.as_deref(), Some("C25/30"), "trimmed");
+        assert_eq!(
+            parsed.rules[0].note.as_deref(),
+            Some("Pour loss"),
+            "trimmed"
+        );
+        assert_eq!(parse(&to_json(&parsed)).expect("round trip"), parsed);
+    }
+
+    #[test]
+    fn empty_or_oversized_code_and_note_are_reported_by_path() {
+        let empty = set(r#"{"target":"paint","category":"x","waste":0.1,"code":"  "}"#);
+        assert_eq!(invalid_paths(&empty), vec!["rules[0].code"]);
+        let long_code = "c".repeat(MAX_CODE_CHARS + 1);
+        let long = set(&format!(
+            r#"{{"target":"paint","category":"x","waste":0.1,"code":"{long_code}"}}"#
+        ));
+        assert_eq!(invalid_paths(&long), vec!["rules[0].code"]);
+        let long_note = "n".repeat(MAX_NOTE_CHARS + 1);
+        let note = set(&format!(
+            r#"{{"target":"paint","category":"x","waste":0.1,"note":"{long_note}"}}"#
+        ));
+        assert_eq!(invalid_paths(&note), vec!["rules[0].note"]);
+    }
+
+    #[test]
+    fn optional_fields_do_not_change_the_engine_mapping() {
+        let plain = parse(&set(r#"{"target":"paint","category":"wall","waste":0.1}"#)).unwrap();
+        let annotated = parse(&set(
+            r#"{"target":"paint","category":"wall","waste":0.1,"code":"M20","note":"Two coats"}"#,
+        ))
+        .unwrap();
+        // QuantityRules has no PartialEq, so compare the inputs the mapping reads.
+        let inputs = |s: &RuleSet| {
+            s.rules
+                .iter()
+                .map(|r| (r.target, r.category.clone(), r.waste))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(inputs(&plain), inputs(&annotated));
     }
 
     #[test]

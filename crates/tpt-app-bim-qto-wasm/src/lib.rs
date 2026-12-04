@@ -68,10 +68,12 @@ pub fn targets() -> String {
 #[wasm_bindgen]
 pub fn limits() -> String {
     format!(
-        r#"{{"max_rules":{},"max_category_chars":{},"max_name_chars":{}}}"#,
+        r#"{{"max_rules":{},"max_category_chars":{},"max_name_chars":{},"max_code_chars":{},"max_note_chars":{}}}"#,
         rules::MAX_RULES,
         rules::MAX_CATEGORY_CHARS,
-        rules::MAX_NAME_CHARS
+        rules::MAX_NAME_CHARS,
+        rules::MAX_CODE_CHARS,
+        rules::MAX_NOTE_CHARS
     )
 }
 
@@ -174,10 +176,12 @@ mod tests {
         assert_eq!(
             limits(),
             format!(
-                r#"{{"max_rules":{},"max_category_chars":{},"max_name_chars":{}}}"#,
+                r#"{{"max_rules":{},"max_category_chars":{},"max_name_chars":{},"max_code_chars":{},"max_note_chars":{}}}"#,
                 rules::MAX_RULES,
                 rules::MAX_CATEGORY_CHARS,
-                rules::MAX_NAME_CHARS
+                rules::MAX_NAME_CHARS,
+                rules::MAX_CODE_CHARS,
+                rules::MAX_NOTE_CHARS
             )
         );
     }

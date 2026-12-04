@@ -1,0 +1,18 @@
+{
+  "name": "TPT building elements (starter)",
+  "standard": "Custom",
+  "rules": [
+    { "target": "concrete", "category": "slab", "waste": 0.05, "note": "Pour loss and levelling allowance on suspended and ground-bearing slabs." },
+    { "target": "concrete", "category": "foundation", "waste": 0.07, "note": "Over-excavation and blinding on strip, pad and raft foundations." },
+    { "target": "concrete", "category": "wall", "waste": 0.04, "note": "Pour loss on in-situ concrete walls, excluding openings." },
+    { "target": "concrete", "category": "column", "waste": 0.05, "note": "Pour loss and top-up on columns." },
+    { "target": "formwork", "category": "wall", "waste": 0.10, "note": "Formwork allowance on both faces of in-situ concrete walls, including ties and propping." },
+    { "target": "formwork", "category": "slab", "waste": 0.08, "note": "Soffit and edge formwork, including cut-offs and reuse losses." },
+    { "target": "rebar", "category": "slab", "waste": 0.03, "note": "Laps and cut-offs on mesh and bar reinforcement in slabs." },
+    { "target": "rebar", "category": "column", "waste": 0.05, "note": "Starter bars, laps and links on columns." },
+    { "target": "paint", "category": "wall", "waste": 0.10, "note": "Two coats on internal walls, including roller and tray losses." },
+    { "target": "paint", "category": "ceiling", "waste": 0.10, "note": "Two coats on ceilings, including cut-in at edges." },
+    { "target": "flooring", "category": "floor", "waste": 0.05, "note": "Cut-offs and pattern matching on sheet and tile floor finishes." },
+    { "target": "flooring", "category": "screed", "waste": 0.03, "note": "Levelling and edge losses on screeded floors." }
+  ]
+}

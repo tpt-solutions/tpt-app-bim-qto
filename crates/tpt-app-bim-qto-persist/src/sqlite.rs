@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS measurements (
     value REAL NOT NULL,
     unit TEXT NOT NULL,
     rule_id TEXT NOT NULL,
+    rule_index INTEGER,
     measured_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
 );
 CREATE TABLE IF NOT EXISTS quantities (
@@ -123,6 +124,7 @@ impl SqliteRepo {
         conn.pragma_update(None, "foreign_keys", true)
             .map_err(|_| unavailable())?;
         conn.execute_batch(SCHEMA).map_err(|_| unavailable())?;
+        add_missing_measurement_columns(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -582,8 +584,8 @@ impl Repo for SqliteRepo {
                 let computed_at = now_unix();
                 db(tx.execute(
                     "INSERT INTO measurements \
-                     (id, tenant_id, takeoff_id, element_id, classification, value, unit, rule_id, measured_at) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                     (id, tenant_id, takeoff_id, element_id, classification, value, unit, rule_id, rule_index, measured_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     params![
                         measurement_id,
                         tenant,
@@ -593,6 +595,7 @@ impl Repo for SqliteRepo {
                         row.quantity,
                         row.unit,
                         row.rule_id,
+                        row.rule_index.map(|i| i as i64),
                         computed_at
                     ],
                 ))?;
@@ -687,7 +690,7 @@ impl Repo for SqliteRepo {
     ) -> Result<Vec<MeasurementRecord>, RepoError> {
         self.with(|c| {
             let mut stmt = db(c.prepare(
-                "SELECT id, takeoff_id, element_id, classification, value, unit, rule_id, measured_at \
+                "SELECT id, takeoff_id, element_id, classification, value, unit, rule_id, rule_index, measured_at \
                  FROM measurements WHERE takeoff_id = ?1 AND tenant_id = ?2 ORDER BY element_id, id",
             ))?;
             let rows = db(stmt.query_map(params![takeoff, tenant], |r| {
@@ -699,6 +702,7 @@ impl Repo for SqliteRepo {
                     value: r.get("value")?,
                     unit: r.get("unit")?,
                     rule_id: r.get("rule_id")?,
+                    rule_index: r.get::<_, Option<i64>>("rule_index")?.map(|i| i as usize),
                     measured_at: r.get("measured_at")?,
                 })
             }))?;
@@ -730,5 +734,44 @@ impl Repo for SqliteRepo {
             rows.collect::<rusqlite::Result<Vec<_>>>()
                 .map_err(|_| unavailable())
         })
+    }
+}
+
+/// Databases created before migration 011 lack `measurements.rule_index`. Add it in place, so a
+/// local data directory from an earlier build keeps working (ADR 0019, ADR 0021).
+fn add_missing_measurement_columns(conn: &Connection) -> Result<(), RepoError> {
+    let mut stmt = db(conn.prepare("PRAGMA table_info(measurements)"))?;
+    let names = db(stmt.query_map([], |r| r.get::<_, String>("name")))?
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .map_err(|_| unavailable())?;
+    if !names.iter().any(|n| n == "rule_index") {
+        db(conn.execute("ALTER TABLE measurements ADD COLUMN rule_index INTEGER", []))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod schema_upgrade_tests {
+    use super::*;
+
+    /// A database from before migration 011 has no `measurements.rule_index`. Opening it must add
+    /// the column, so local data directories from earlier builds keep working (ADR 0019, ADR 0021).
+    #[test]
+    fn opening_an_older_database_adds_the_rule_index_column() {
+        let conn = Connection::open_in_memory().expect("memory db");
+        conn.execute_batch(SCHEMA).expect("schema");
+        conn.execute_batch("ALTER TABLE measurements DROP COLUMN rule_index;")
+            .expect("simulate the older table");
+        let repo = SqliteRepo::init(conn).expect("open upgrades the table");
+        let conn = repo.conn.lock().expect("lock");
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(measurements)")
+            .expect("pragma");
+        let names: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>("name"))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("names");
+        assert!(names.iter().any(|n| n == "rule_index"), "{names:?}");
     }
 }

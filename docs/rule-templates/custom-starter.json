@@ -1,0 +1,11 @@
+{
+  "name": "Custom starter",
+  "standard": "Custom",
+  "rules": [
+    { "target": "concrete", "category": "Structural concrete", "waste": 0.05 },
+    { "target": "formwork", "category": "Formwork to concrete", "waste": 0.10 },
+    { "target": "rebar", "category": "Reinforcement", "waste": 0.03 },
+    { "target": "paint", "category": "Painted finishes", "waste": 0.10 },
+    { "target": "flooring", "category": "Floor finishes", "waste": 0.05 }
+  ]
+}

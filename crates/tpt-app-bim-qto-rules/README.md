@@ -84,6 +84,8 @@ The WASM bindings (`tpt-app-bim-qto-wasm`) call the same functions, so the rule 
 cargo test -p tpt-app-bim-qto-rules
 ```
 
+`tests/templates.rs` parses every JSON file in [`docs/rule-templates/`](../../docs/rule-templates/) against the schema, so a template that drifts from it fails the build.
+
 ## Licence
 
 Dual-licensed under MIT OR Apache-2.0. See [LICENSE-MIT](../../LICENSE-MIT) and [LICENSE-APACHE](../../LICENSE-APACHE).
